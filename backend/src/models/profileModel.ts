@@ -136,18 +136,31 @@ export async function getProfilePostsByUserId(
   userId: number,
   viewerUserId?: number,
 ): Promise<UserPostRow[]> {
+  const viewerId = typeof viewerUserId === "number" ? viewerUserId : null;
+
   return query<UserPostRow>(
     `SELECT ${postVoteSelect(
-      typeof viewerUserId === "number"
+      viewerId !== null
         ? `COALESCE((SELECT pv.vote FROM post_votes pv WHERE pv.post_id = p.id AND pv.user_id = $2 LIMIT 1), 0)`
         : `0::smallint`,
     )}
      FROM posts p
      JOIN users u ON u.id = p.user_id
+     LEFT JOIN hives h ON h.id = p.hive_id
      WHERE p.user_id = $1
-    ORDER BY p.created_at DESC
+       AND (
+         h.id IS NULL
+         OR h.is_private = false
+         OR h.owner_user_id = $2
+         OR EXISTS (
+           SELECT 1
+           FROM hive_memberships hm
+           WHERE hm.hive_id = h.id AND hm.user_id = $2
+         )
+       )
+     ORDER BY p.created_at DESC
      LIMIT 50`,
-    typeof viewerUserId === "number" ? [userId, viewerUserId] : [userId],
+    [userId, viewerId],
   );
 }
 
