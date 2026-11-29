@@ -56,7 +56,7 @@ function resolveNotificationTarget(notification: ApiNotification): string {
 
 function Navbar() {
   const navigate = useNavigate();
-  const { currentUser, logout } = useAuth();
+  const { currentUser, isGuest, logout } = useAuth();
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const [searchLoading, setSearchLoading] = useState<boolean>(false);
@@ -450,7 +450,7 @@ function Navbar() {
         <div className="auth-controls">
           {currentUser ? (
             <>
-              <span>@{currentUser.username}</span>
+              <span>@{isGuest ? "guest" : currentUser.username}</span>
               <button type="button" onClick={handleLogout}>
                 Logout
               </button>
@@ -494,7 +494,7 @@ function Navbar() {
             ) : null}
             {currentUser ? (
               <div className="nav-mobile-menu-account">
-                <span>@{currentUser.username}</span>
+                <span>@{isGuest ? "guest" : currentUser.username}</span>
                 <button type="button" onClick={() => void handleLogout()}>
                   Logout
                 </button>
