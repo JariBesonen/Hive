@@ -73,6 +73,7 @@
   border-radius: 10px;
   padding: 0.5rem 0.85rem;
   opacity: 0.75;
+  cursor: pointer;
 }
 
 .hive-create-post-button {
@@ -81,6 +82,7 @@
   color: var(--body-text);
   border-radius: 10px;
   padding: 0.5rem 0.85rem;
+  cursor: pointer;
 }
 
 .hive-delete-button {
@@ -102,6 +104,10 @@
 .hive-delete-button:disabled,
 .hive-privacy-toggle-button:disabled {
   opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.hive-follow-button:disabled {
   cursor: not-allowed;
 }
 
