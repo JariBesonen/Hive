@@ -12,7 +12,10 @@ import ConfirmToast from "../ConfirmToast/ConfirmToast";
 import "./PostCard.css";
 
 function formatDate(isoDate: string): string {
-  return new Date(isoDate).toLocaleString();
+  return new Date(isoDate).toLocaleString([], {
+    dateStyle: "short",
+    timeStyle: "short",
+  });
 }
 
 function formatRelativeTime(isoDate: string): string {

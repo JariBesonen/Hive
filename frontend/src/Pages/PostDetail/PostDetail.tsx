@@ -5,7 +5,10 @@ import PostCard from "../../Components/PostCard/PostCard";
 import "./PostDetail.css";
 
 function formatDate(isoDate: string): string {
-  return new Date(isoDate).toLocaleString();
+  return new Date(isoDate).toLocaleString([], {
+    dateStyle: "short",
+    timeStyle: "short",
+  });
 }
 
 function countNestedReplies(comment: ApiComment): number {

@@ -412,7 +412,13 @@ function Navbar() {
                             {formatNotificationMessage(notification)}
                           </strong>
                           <small>
-                            {new Date(notification.createdAt).toLocaleString()}
+                            {new Date(notification.createdAt).toLocaleString(
+                              [],
+                              {
+                                dateStyle: "short",
+                                timeStyle: "short",
+                              },
+                            )}
                           </small>
                         </span>
                       </Link>

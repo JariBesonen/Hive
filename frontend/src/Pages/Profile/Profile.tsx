@@ -42,7 +42,10 @@ function formatAccountAge(createdAt: string): string {
 }
 
 function formatDate(isoDate: string): string {
-  return new Date(isoDate).toLocaleString();
+  return new Date(isoDate).toLocaleString([], {
+    dateStyle: "short",
+    timeStyle: "short",
+  });
 }
 
 export default function Profile() {
