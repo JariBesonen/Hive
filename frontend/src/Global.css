@@ -48,6 +48,10 @@ body,
   min-height: 100%;
 }
 
+html {
+  scrollbar-gutter: stable;
+}
+
 .app-content {
   padding-left: var(--side-nav-width);
 }
