@@ -19,6 +19,11 @@ export interface ApiUser {
   createdAt: string;
 }
 
+export type ApiPublicProfileUser = Omit<
+  ApiUser,
+  "email" | "themePreference" | "notificationPreferences"
+>;
+
 export interface ApiPost {
   id: number;
   userId: number;
@@ -74,7 +79,7 @@ export interface ApiOwnedHive {
 }
 
 export interface ApiProfileView {
-  user: ApiUser;
+  user: ApiPublicProfileUser;
   posts: ApiPost[];
   comments: ApiProfileComment[];
   followerCount: number;

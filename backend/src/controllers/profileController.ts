@@ -24,36 +24,27 @@ import {
   isFollowingUser,
   unfollowUser,
   updateProfileSettings,
+  type ProfileUserRow,
 } from "../models/profileModel";
 
-function mapProfileUser(user: {
-  id: number;
-  username: string;
-  email: string;
-  display_name: string;
-  bio: string;
-  theme_preference: "light" | "dark";
-  notifications_enabled: boolean;
-  notify_post_likes: boolean;
-  notify_post_comments: boolean;
-  notify_replies: boolean;
-  notify_comment_likes: boolean;
-  notify_hive_follows: boolean;
-  avatar_url: string | null;
-  banner_url: string | null;
-  is_private: boolean;
-  created_at: string;
-}) {
+function mapPublicProfileUser(user: ProfileUserRow) {
   return {
     id: user.id,
     username: user.username,
-    email: user.email,
     displayName: user.display_name,
     bio: user.bio,
-    themePreference: user.theme_preference,
     avatarUrl: user.avatar_url,
     bannerUrl: user.banner_url,
     isPrivate: user.is_private,
+    createdAt: user.created_at,
+  };
+}
+
+function mapAuthenticatedProfileUser(user: ProfileUserRow) {
+  return {
+    ...mapPublicProfileUser(user),
+    email: user.email,
+    themePreference: user.theme_preference,
     notificationPreferences: {
       all: user.notifications_enabled,
       postLikes: user.notify_post_likes,
@@ -62,7 +53,6 @@ function mapProfileUser(user: {
       commentLikes: user.notify_comment_likes,
       hiveFollows: user.notify_hive_follows,
     },
-    createdAt: user.created_at,
   };
 }
 
@@ -141,7 +131,7 @@ export async function me(req: Request, res: Response): Promise<Response> {
     req.session.userId,
   );
   return res.status(200).json({
-    user: mapProfileUser(user),
+    user: mapAuthenticatedProfileUser(user),
     posts: posts.map(mapPost),
   });
 }
@@ -191,7 +181,7 @@ export async function byUsername(
 
   if (!canViewActivity) {
     return res.status(200).json({
-      user: mapProfileUser(user),
+      user: mapPublicProfileUser(user),
       posts: [],
       comments: [],
       followerCount,
@@ -208,7 +198,7 @@ export async function byUsername(
   ]);
 
   return res.status(200).json({
-    user: mapProfileUser(user),
+    user: mapPublicProfileUser(user),
     posts: posts.map(mapPost),
     comments: comments.map(mapProfileComment),
     followerCount,
@@ -567,7 +557,9 @@ export async function settings(req: Request, res: Response): Promise<Response> {
     );
   }
 
-  return res.status(200).json({ user: mapProfileUser(user) });
+  return res.status(200).json({
+    user: mapAuthenticatedProfileUser(user),
+  });
 }
 
 export async function getSavedPosts(
