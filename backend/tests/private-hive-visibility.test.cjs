@@ -152,6 +152,31 @@ async function waitForServer(baseUrl, child, getOutput) {
   throw new Error(`Timed out waiting for the API:\n${getOutput()}`);
 }
 
+function startApiProcess(port, databaseUrl, runtimeDirectory, onOutput) {
+  const child = spawn(
+    process.execPath,
+    [
+      path.resolve(__dirname, "..", "node_modules", "tsx", "dist", "cli.mjs"),
+      path.resolve(__dirname, "..", "server.ts"),
+    ],
+    {
+      cwd: runtimeDirectory,
+      env: {
+        ...process.env,
+        DATABASE_URL: databaseUrl,
+        NODE_ENV: "test",
+        PORT: String(port),
+        SESSION_SECRET: "synthetic-private-hive-runtime-tests",
+        FRONTEND_URL: "http://localhost:5173",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  child.stdout.on("data", (chunk) => onOutput(chunk.toString()));
+  child.stderr.on("data", (chunk) => onOutput(chunk.toString()));
+  return child;
+}
+
 async function register(client, username) {
   const response = await client.post("/api/auth/register", {
     username,
@@ -270,37 +295,19 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
         created_at TIMESTAMP NOT NULL DEFAULT NOW()
       );
     `);
-
     const port = await reservePort();
     const baseUrl = `http://localhost:${port}`;
     temporaryRuntimeDirectory = fs.mkdtempSync(
       path.join(os.tmpdir(), `hive-private-image-${process.pid}-`),
     );
-    apiProcess = spawn(
-      process.execPath,
-      [
-        path.resolve(__dirname, "..", "node_modules", "tsx", "dist", "cli.mjs"),
-        path.resolve(__dirname, "..", "server.ts"),
-      ],
-      {
-        cwd: temporaryRuntimeDirectory,
-        env: {
-          ...process.env,
-          DATABASE_URL: testDatabaseUrl,
-          NODE_ENV: "test",
-          PORT: String(port),
-          SESSION_SECRET: "synthetic-private-hive-runtime-tests",
-          FRONTEND_URL: "http://localhost:5173",
-        },
-        stdio: ["ignore", "pipe", "pipe"],
+    apiProcess = startApiProcess(
+      port,
+      testDatabaseUrl,
+      temporaryRuntimeDirectory,
+      (output) => {
+        apiOutput += output;
       },
     );
-    apiProcess.stdout.on("data", (chunk) => {
-      apiOutput += chunk.toString();
-    });
-    apiProcess.stderr.on("data", (chunk) => {
-      apiOutput += chunk.toString();
-    });
     await waitForServer(baseUrl, apiProcess, () => apiOutput);
 
     const ownerClient = new ApiClient(baseUrl);
@@ -314,6 +321,46 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
     const anonymousClient = new ApiClient(baseUrl);
 
     const owner = await register(ownerClient, `owner_${process.pid}`);
+    await t.test("sessions persist across restart and support login and logout", async () => {
+      const beforeRestart = await ownerClient.get("/api/auth/me");
+      assert.equal(beforeRestart.status, 200);
+      assert.equal(beforeRestart.body.user.id, owner.id);
+
+      const previousProcess = apiProcess;
+      const previousProcessExit = once(previousProcess, "exit");
+      previousProcess.kill();
+      await previousProcessExit;
+
+      apiOutput = "";
+      apiProcess = startApiProcess(
+        port,
+        testDatabaseUrl,
+        temporaryRuntimeDirectory,
+        (output) => {
+          apiOutput += output;
+        },
+      );
+      await waitForServer(baseUrl, apiProcess, () => apiOutput);
+
+      const afterRestart = await ownerClient.get("/api/auth/me");
+      assert.equal(afterRestart.status, 200);
+      assert.equal(afterRestart.body.user.id, owner.id);
+
+      const loginClient = new ApiClient(baseUrl);
+      const login = await loginClient.post("/api/auth/login", {
+        identity: owner.username,
+        password: "synthetic-test-password",
+      });
+      assert.equal(login.status, 200);
+      assert.equal(login.body.user.id, owner.id);
+
+      const logout = await loginClient.post("/api/auth/logout", {});
+      assert.equal(logout.status, 200);
+      const afterLogout = await loginClient.get("/api/auth/me");
+      assert.equal(afterLogout.status, 200);
+      assert.equal(afterLogout.body.user, null);
+    });
+
     const authorDisplayName = `Synthetic Owner ${process.pid}`;
     const authorAvatarUrl = "/uploads/users/synthetic-owner.png";
     await testDatabaseClient.query(

@@ -3,8 +3,10 @@ import cookieParser from "cookie-parser";
 import cors from "cors";
 import express, { NextFunction, Request, Response } from "express";
 import session from "express-session";
+import connectPgSimple from "connect-pg-simple";
 import helmet from "helmet";
 import path from "path";
+import { pool } from "./src/db";
 import { initDatabase } from "./src/db/init";
 import authRouter from "./src/routes/auth";
 import hivesRouter from "./src/routes/hives";
@@ -20,6 +22,7 @@ const PORT = Number(process.env.PORT) || 5000;
 const isProduction = process.env.NODE_ENV === "production";
 const frontendUrl = process.env.FRONTEND_URL;
 const sessionSecret = process.env.SESSION_SECRET;
+const PgSessionStore = connectPgSimple(session);
 
 if (isProduction && !frontendUrl) {
   throw new Error("FRONTEND_URL must be set in production.");
@@ -60,6 +63,12 @@ app.use(
 // Session configuration
 app.use(
   session({
+    store: new PgSessionStore({
+      pool,
+      createTableIfMissing: true,
+      ttl: 24 * 60 * 60,
+      pruneSessionInterval: 15 * 60,
+    }),
     secret: sessionSecret || "hive-dev-session-secret",
     resave: false,
     saveUninitialized: false,
