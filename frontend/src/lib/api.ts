@@ -296,6 +296,8 @@ export const api = {
     request<{ message: string; saved: boolean }>(`/api/posts/${id}/save`, {
       method: "POST",
     }),
+  getPostSavedStatus: (id: number) =>
+    request<{ saved: boolean }>(`/api/posts/${id}/save`),
   unsavePost: (id: number) =>
     request<{ message: string; saved: boolean }>(`/api/posts/${id}/save`, {
       method: "DELETE",

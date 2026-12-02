@@ -648,6 +648,28 @@ export async function save(req: Request, res: Response): Promise<Response> {
   return res.status(200).json({ message: "Post saved.", saved: true });
 }
 
+export async function getSavedStatus(
+  req: Request,
+  res: Response,
+): Promise<Response> {
+  if (!req.session.userId) {
+    return res.status(401).json({ message: "Not authenticated." });
+  }
+
+  const postId = Number(req.params.id);
+  if (!Number.isInteger(postId) || postId <= 0) {
+    return res.status(400).json({ message: "Invalid post id." });
+  }
+
+  const post = await getPostById(postId, req.session.userId);
+  if (!post) {
+    return res.status(404).json({ message: "Post not found." });
+  }
+
+  const saved = await isPostSaved(req.session.userId, postId);
+  return res.status(200).json({ saved });
+}
+
 export async function unsave(req: Request, res: Response): Promise<Response> {
   if (!req.session.userId) {
     return res.status(401).json({ message: "Not authenticated." });

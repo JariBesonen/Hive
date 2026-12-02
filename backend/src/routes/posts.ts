@@ -6,6 +6,7 @@ import {
   dislikeComment,
   dislike,
   explore,
+  getSavedStatus,
   home,
   getById,
   like,
@@ -34,6 +35,7 @@ const postCreateRateLimit = createRateLimitMiddleware({
 
 postsRouter.get("/explore", explore);
 postsRouter.get("/home", home);
+postsRouter.get("/:id/save", getSavedStatus);
 postsRouter.get("/:id", getById);
 postsRouter.get("/:id/comments", comments);
 postsRouter.post("/:id/comments", postWriteRateLimit, addComment);

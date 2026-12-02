@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type { ApiComment, ApiPost } from "../../lib/api";
 import {
@@ -79,7 +79,9 @@ export default function PostCard({
   const [isVoting, setIsVoting] = useState<boolean>(false);
   const [voteMessage, setVoteMessage] = useState<string>("");
   const [isSaved, setIsSaved] = useState<boolean>(false);
+  const [isSavedLoading, setIsSavedLoading] = useState<boolean>(true);
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [saveMessage, setSaveMessage] = useState<string>("");
   const [isCommentsOpen, setIsCommentsOpen] = useState<boolean>(false);
   const [hasLoadedComments, setHasLoadedComments] = useState<boolean>(false);
   const [comments, setComments] = useState<ApiComment[]>([]);
@@ -119,6 +121,48 @@ export default function PostCard({
   const authorAvatarSrc = resolveMediaSrc(post.authorAvatarUrl);
   const shouldRenderBody =
     post.content.trim().length > 0 && post.content !== post.title;
+
+  useEffect(() => {
+    let isCurrent = true;
+
+    if (!currentUser) {
+      setIsSaved(false);
+      setSaveMessage("");
+      setIsSavedLoading(false);
+      return () => {
+        isCurrent = false;
+      };
+    }
+
+    setIsSavedLoading(true);
+    setIsSaved(false);
+    setSaveMessage("");
+    void api
+      .getPostSavedStatus(post.id)
+      .then(({ saved }) => {
+        if (isCurrent) {
+          setIsSaved(saved);
+        }
+      })
+      .catch((caughtError: unknown) => {
+        if (isCurrent) {
+          setSaveMessage(
+            caughtError instanceof Error
+              ? caughtError.message
+              : "Unable to load saved state.",
+          );
+        }
+      })
+      .finally(() => {
+        if (isCurrent) {
+          setIsSavedLoading(false);
+        }
+      });
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [currentUser, post.id]);
 
   async function handleDelete(): Promise<void> {
     setIsPostDeleteConfirmVisible(true);
@@ -185,14 +229,20 @@ export default function PostCard({
 
     try {
       setIsSaving(true);
+      setSaveMessage("");
       if (isSaved) {
-        await api.unsavePost(post.id);
+        const response = await api.unsavePost(post.id);
+        setIsSaved(response.saved);
       } else {
-        await api.savePost(post.id);
+        const response = await api.savePost(post.id);
+        setIsSaved(response.saved);
       }
-      setIsSaved(!isSaved);
-    } catch {
-      // Silently fail for now
+    } catch (caughtError) {
+      setSaveMessage(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "Unable to update saved post.",
+      );
     } finally {
       setIsSaving(false);
     }
@@ -680,10 +730,10 @@ export default function PostCard({
           onClick={() => {
             void handleSaveToggle();
           }}
-          disabled={isSaving}
+          disabled={isSaving || isSavedLoading}
           aria-pressed={isSaved}
         >
-          {isSaving ? "..." : isSaved ? "Saved" : "Save"}
+          {isSaving || isSavedLoading ? "..." : isSaved ? "Saved" : "Save"}
         </button>
       </div>
 
@@ -734,6 +784,9 @@ export default function PostCard({
       ) : null}
       {voteMessage ? (
         <p className="post-card-vote-message">{voteMessage}</p>
+      ) : null}
+      {saveMessage ? (
+        <p className="post-card-save-message">{saveMessage}</p>
       ) : null}
       {commentsMessage ? (
         <p className="post-card-comment-message">{commentsMessage}</p>

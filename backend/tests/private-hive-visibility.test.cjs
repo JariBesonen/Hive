@@ -624,8 +624,27 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
     });
 
     await t.test("members can save and retrieve private Hive posts", async () => {
+      const initialStatus = await memberClient.get(
+        `/api/posts/${privatePost.id}/save`,
+      );
+      const anonymousStatus = await anonymousClient.get(
+        `/api/posts/${privatePost.id}/save`,
+      );
+      const inaccessibleStatus = await outsiderClient.get(
+        `/api/posts/${privatePost.id}/save`,
+      );
+      assert.equal(initialStatus.status, 200);
+      assert.equal(initialStatus.body.saved, false);
+      assert.equal(anonymousStatus.status, 401);
+      assert.equal(inaccessibleStatus.status, 404);
+
       const save = await memberClient.post(`/api/posts/${privatePost.id}/save`, {});
       assert.equal(save.status, 200);
+      const savedStatus = await memberClient.get(
+        `/api/posts/${privatePost.id}/save`,
+      );
+      assert.equal(savedStatus.status, 200);
+      assert.equal(savedStatus.body.saved, true);
       const saved = await memberClient.get("/api/profile/me/saved");
       assert.equal(saved.status, 200);
       assert.ok(saved.body.posts.some((post) => post.id === privatePost.id));
@@ -635,8 +654,12 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
       const leave = await memberClient.delete(`/api/hives/${privateHive.id}/join`);
       assert.equal(leave.status, 200);
       const image = await memberClient.requestResource(privatePost.imageUrl);
+      const savedStatus = await memberClient.get(
+        `/api/posts/${privatePost.id}/save`,
+      );
       const saved = await memberClient.get("/api/profile/me/saved");
       assert.equal(image.status, 404);
+      assert.equal(savedStatus.status, 404);
       assert.equal(saved.status, 200);
       assert.equal(saved.body.posts.some((post) => post.id === privatePost.id), false);
       const bookmark = await testDatabaseClient.query(
@@ -655,8 +678,12 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
       );
       assert.equal(request.status, 202);
       const image = await memberClient.requestResource(privatePost.imageUrl);
+      const savedStatus = await memberClient.get(
+        `/api/posts/${privatePost.id}/save`,
+      );
       const saved = await memberClient.get("/api/profile/me/saved");
       assert.equal(image.status, 404);
+      assert.equal(savedStatus.status, 404);
       assert.equal(saved.status, 200);
       assert.equal(saved.body.posts.some((post) => post.id === privatePost.id), false);
     });
@@ -669,8 +696,13 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
         member.id,
       );
       const saved = await memberClient.get("/api/profile/me/saved");
+      const savedStatus = await memberClient.get(
+        `/api/posts/${privatePost.id}/save`,
+      );
       const image = await memberClient.requestResource(privatePost.imageUrl);
       assert.equal(saved.status, 200);
+      assert.equal(savedStatus.status, 200);
+      assert.equal(savedStatus.body.saved, true);
       assert.ok(saved.body.posts.some((post) => post.id === privatePost.id));
       assertImageResponse(image);
     });
@@ -933,6 +965,12 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
     assert.equal(nonHiveCommentResponse.status, 201);
 
     await t.test("saved public-Hive and non-Hive posts remain accessible", async () => {
+      const initialPublicStatus = await outsiderClient.get(
+        `/api/posts/${publicHivePost.id}/save`,
+      );
+      assert.equal(initialPublicStatus.status, 200);
+      assert.equal(initialPublicStatus.body.saved, false);
+
       const publicSave = await outsiderClient.post(
         `/api/posts/${publicHivePost.id}/save`,
         {},
@@ -943,6 +981,27 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
       );
       assert.equal(publicSave.status, 200);
       assert.equal(nonHiveSave.status, 200);
+      const savedStatus = await outsiderClient.get(
+        `/api/posts/${publicHivePost.id}/save`,
+      );
+      assert.equal(savedStatus.status, 200);
+      assert.equal(savedStatus.body.saved, true);
+
+      const unsave = await outsiderClient.delete(
+        `/api/posts/${publicHivePost.id}/save`,
+      );
+      assert.equal(unsave.status, 200);
+      assert.equal(unsave.body.saved, false);
+      const unsavedStatus = await outsiderClient.get(
+        `/api/posts/${publicHivePost.id}/save`,
+      );
+      assert.equal(unsavedStatus.status, 200);
+      assert.equal(unsavedStatus.body.saved, false);
+      const resave = await outsiderClient.post(
+        `/api/posts/${publicHivePost.id}/save`,
+        {},
+      );
+      assert.equal(resave.status, 200);
       const saved = await outsiderClient.get("/api/profile/me/saved");
       assert.equal(saved.status, 200);
       assert.ok(saved.body.posts.some((post) => post.id === publicHivePost.id));
