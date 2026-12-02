@@ -1272,6 +1272,91 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
         );
       }
     });
+
+    await t.test("pending Hive requests can be cancelled or resolved by making the Hive public", async () => {
+      const cancelHive = await createHive(
+        ownerClient,
+        `Cancel Request ${process.pid}`,
+        true,
+      );
+      const pendingRequest = await pendingClient.post(
+        `/api/hives/${cancelHive.id}/join`,
+        {},
+      );
+      assert.equal(pendingRequest.status, 202);
+
+      const unauthorizedCancel = await outsiderClient.delete(
+        `/api/hives/${cancelHive.id}/join`,
+      );
+      assert.equal(unauthorizedCancel.status, 200);
+      const pendingAfterUnauthorizedCancel = await testDatabaseClient.query(
+        `SELECT id FROM hive_follow_requests
+         WHERE hive_id = $1 AND requester_user_id = $2 AND status = 'pending'`,
+        [cancelHive.id, pending.id],
+      );
+      assert.equal(pendingAfterUnauthorizedCancel.rowCount, 1);
+
+      const cancelled = await pendingClient.delete(
+        `/api/hives/${cancelHive.id}/join`,
+      );
+      assert.equal(cancelled.status, 200);
+      assert.equal(cancelled.body.requestStatus, "none");
+      const requestAfterCancel = await pendingClient.get(
+        `/api/hives/${cancelHive.id}`,
+      );
+      assert.equal(requestAfterCancel.body.requestStatus, "none");
+      const membershipAfterCancel = await testDatabaseClient.query(
+        "SELECT user_id FROM hive_memberships WHERE hive_id = $1 AND user_id = $2",
+        [cancelHive.id, pending.id],
+      );
+      assert.equal(membershipAfterCancel.rowCount, 0);
+
+      const publishHive = await createHive(
+        ownerClient,
+        `Publish Request ${process.pid}`,
+        true,
+      );
+      const formerRequest = await formerClient.post(
+        `/api/hives/${publishHive.id}/join`,
+        {},
+      );
+      assert.equal(formerRequest.status, 202);
+
+      const published = await ownerClient.patch(
+        `/api/hives/${publishHive.id}/privacy`,
+        { isPrivate: false },
+      );
+      assert.equal(published.status, 200);
+      assert.equal(published.body.hive.isPrivate, false);
+      const detailAfterPublish = await formerClient.get(
+        `/api/hives/${publishHive.id}`,
+      );
+      assert.equal(detailAfterPublish.body.requestStatus, "none");
+      assert.equal(detailAfterPublish.body.joined, false);
+      const pendingAfterPublish = await testDatabaseClient.query(
+        `SELECT id FROM hive_follow_requests
+         WHERE hive_id = $1 AND requester_user_id = $2 AND status = 'pending'`,
+        [publishHive.id, former.id],
+      );
+      assert.equal(pendingAfterPublish.rowCount, 0);
+
+      const joinedPublicHive = await formerClient.post(
+        `/api/hives/${publishHive.id}/join`,
+        {},
+      );
+      assert.equal(joinedPublicHive.status, 200);
+      assert.equal(joinedPublicHive.body.joined, true);
+
+      const unauthorizedPrivacyChange = await outsiderClient.patch(
+        `/api/hives/${publishHive.id}/privacy`,
+        { isPrivate: true },
+      );
+      assert.equal(unauthorizedPrivacyChange.status, 404);
+      const stillPublic = await formerClient.get(
+        `/api/hives/${publishHive.id}`,
+      );
+      assert.equal(stillPublic.body.hive.isPrivate, false);
+    });
   } finally {
     if (apiProcess && apiProcess.exitCode === null) {
       apiProcess.kill();

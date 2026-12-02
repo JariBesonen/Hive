@@ -171,10 +171,21 @@ export async function updateHivePrivacyByOwner(
   isPrivate: boolean,
 ): Promise<HiveRow | null> {
   const rows = await query<HiveRow>(
-    `UPDATE hives
-     SET is_private = $3
-     WHERE id = $1 AND owner_user_id = $2
-     RETURNING *`,
+    `WITH updated_hive AS (
+       UPDATE hives
+       SET is_private = $3
+       WHERE id = $1 AND owner_user_id = $2
+       RETURNING *
+     ),
+     cleared_requests AS (
+       DELETE FROM hive_follow_requests
+       WHERE hive_id = $1
+         AND status = 'pending'
+         AND NOT $3
+         AND EXISTS (SELECT 1 FROM updated_hive)
+       RETURNING id
+     )
+     SELECT * FROM updated_hive`,
     [hiveId, ownerUserId, isPrivate],
   );
 
@@ -190,6 +201,22 @@ export async function getHiveFollowRequest(
      FROM hive_follow_requests
      WHERE hive_id = $1 AND requester_user_id = $2
      LIMIT 1`,
+    [hiveId, requesterUserId],
+  );
+
+  return rows[0] ?? null;
+}
+
+export async function cancelHiveFollowRequest(
+  hiveId: number,
+  requesterUserId: number,
+): Promise<HiveFollowRequestRow | null> {
+  const rows = await query<HiveFollowRequestRow>(
+    `DELETE FROM hive_follow_requests
+     WHERE hive_id = $1
+       AND requester_user_id = $2
+       AND status = 'pending'
+     RETURNING id, hive_id, requester_user_id, status, created_at, updated_at`,
     [hiveId, requesterUserId],
   );
 

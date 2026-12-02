@@ -351,7 +351,11 @@ export const api = {
       method: "POST",
     }),
   unjoinHive: (id: number) =>
-    request<{ message: string; joined: boolean }>(`/api/hives/${id}/join`, {
+    request<{
+      message: string;
+      joined: boolean;
+      requestStatus?: "none";
+    }>(`/api/hives/${id}/join`, {
       method: "DELETE",
     }),
   updateHivePrivacy: (id: number, isPrivate: boolean) =>

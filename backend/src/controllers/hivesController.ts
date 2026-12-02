@@ -3,6 +3,7 @@ import { removeUploadedFiles } from "../middleware/upload";
 import { createNotificationSafely } from "../models/notificationsModel.js";
 import {
   approveHiveFollowRequestById,
+  cancelHiveFollowRequest,
   createOrReopenHiveFollowRequest,
   denyHiveFollowRequestById,
   createHive,
@@ -294,9 +295,26 @@ export async function unjoin(req: Request, res: Response): Promise<Response> {
       .json({ message: "You cannot leave a hive you own." });
   }
 
+  const isJoined = await isUserJoinedHive(req.session.userId, hiveId);
+  if (!isJoined) {
+    const cancelledRequest = await cancelHiveFollowRequest(
+      hiveId,
+      req.session.userId,
+    );
+    if (cancelledRequest) {
+      return res.status(200).json({
+        message: "Follow request cancelled.",
+        joined: false,
+        requestStatus: "none",
+      });
+    }
+  }
+
   await unjoinHive(req.session.userId, hiveId);
 
-  return res.status(200).json({ message: "Left hive.", joined: false });
+  return res
+    .status(200)
+    .json({ message: "Left hive.", joined: false, requestStatus: "none" });
 }
 
 export async function getFollowRequests(

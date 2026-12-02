@@ -196,13 +196,21 @@ export default function HiveDetail() {
       return;
     }
 
+    const wasJoined = isJoined;
+    const wasPending = followRequestStatus === "pending";
+
     try {
       setIsJoining(true);
       setJoinMessage("");
-      await api.unjoinHive(hiveId);
-      setIsJoined(false);
-      setFollowerCount((current) => Math.max(0, current - 1));
-      setJoinMessage("You left this hive.");
+      const response = await api.unjoinHive(hiveId);
+      setIsJoined(response.joined);
+      setFollowRequestStatus(response.requestStatus ?? "none");
+      if (wasJoined) {
+        setFollowerCount((current) => Math.max(0, current - 1));
+      }
+      setJoinMessage(
+        wasPending ? "Your join request was cancelled." : "You left this hive.",
+      );
     } catch (caughtError) {
       setJoinMessage(
         caughtError instanceof Error
@@ -224,6 +232,9 @@ export default function HiveDetail() {
       setJoinMessage("");
       const response = await api.updateHivePrivacy(hive.id, !hive.isPrivate);
       setHive(response.hive);
+      if (!response.hive.isPrivate) {
+        setFollowRequests([]);
+      }
       setJoinMessage(
         response.hive.isPrivate
           ? "Hive is now private. Only joined members can view posts."
@@ -464,9 +475,9 @@ export default function HiveDetail() {
               <button
                 type="button"
                 className="hive-follow-button"
-                disabled={isJoining || followRequestStatus === "pending"}
+                disabled={isJoining}
                 onClick={() => {
-                  if (isJoined) {
+                  if (isJoined || followRequestStatus === "pending") {
                     void handleUnjoinHive();
                   } else {
                     void handleJoinHive();
@@ -480,7 +491,7 @@ export default function HiveDetail() {
                   : isJoining
                     ? "Submitting..."
                     : followRequestStatus === "pending"
-                      ? "Request Pending"
+                    ? "Cancel Request"
                       : hive.isPrivate
                         ? "Request to Join"
                         : "Join Hive"}
