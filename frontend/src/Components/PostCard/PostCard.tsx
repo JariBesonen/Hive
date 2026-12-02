@@ -116,6 +116,7 @@ export default function PostCard({
   }
 
   const imageSrc = resolveMediaSrc(post.imageUrl);
+  const authorAvatarSrc = resolveMediaSrc(post.authorAvatarUrl);
   const shouldRenderBody =
     post.content.trim().length > 0 && post.content !== post.title;
 
@@ -596,6 +597,13 @@ export default function PostCard({
           <span>{post.community}</span>
         )}
         <div className="post-card-meta-actions">
+          {authorAvatarSrc ? (
+            <img
+              className="post-card-author-avatar"
+              src={authorAvatarSrc}
+              alt=""
+            />
+          ) : null}
           <span className="post-card-author">@{post.authorUsername}</span>
           {currentUser?.id === post.userId ? (
             <button

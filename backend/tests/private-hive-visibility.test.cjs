@@ -314,6 +314,12 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
     const anonymousClient = new ApiClient(baseUrl);
 
     const owner = await register(ownerClient, `owner_${process.pid}`);
+    const authorDisplayName = `Synthetic Owner ${process.pid}`;
+    const authorAvatarUrl = "/uploads/users/synthetic-owner.png";
+    await testDatabaseClient.query(
+      "UPDATE users SET display_name = $2, avatar_url = $3 WHERE id = $1",
+      [owner.id, authorDisplayName, authorAvatarUrl],
+    );
     const member = await register(memberClient, `member_${process.pid}`);
     const pending = await register(pendingClient, `pending_${process.pid}`);
     const outsider = await register(outsiderClient, `outsider_${process.pid}`);
@@ -336,6 +342,27 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
       "synthetic private Hive post",
       TEST_PNG_BYTES,
     );
+    await t.test("new Hive posts return their author's display details", async () => {
+      assert.equal(privatePost.authorUsername, owner.username);
+      assert.equal(privatePost.authorDisplayName, authorDisplayName);
+      assert.equal(privatePost.authorAvatarUrl, authorAvatarUrl);
+      assert.equal(privatePost.userId, owner.id);
+
+      const hivePosts = await ownerClient.get(
+        `/api/hives/${privateHive.id}/posts`,
+      );
+      assert.equal(hivePosts.status, 200);
+      const listedPost = hivePosts.body.posts.find(
+        (post) => post.id === privatePost.id,
+      );
+      assert.ok(listedPost, "created post should appear in the Hive post list");
+      assert.equal(listedPost.authorUsername, privatePost.authorUsername);
+      assert.equal(listedPost.authorDisplayName, privatePost.authorDisplayName);
+      assert.equal(listedPost.authorAvatarUrl, privatePost.authorAvatarUrl);
+      assert.equal(listedPost.likeCount, privatePost.likeCount);
+      assert.equal(listedPost.dislikeCount, privatePost.dislikeCount);
+      assert.equal(listedPost.userVote, privatePost.userVote);
+    });
 
     await requestAndApproveMembership(
       ownerClient,

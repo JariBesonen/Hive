@@ -62,6 +62,7 @@ export interface UserPostRow {
   created_at: string;
   username: string;
   display_name: string;
+  avatar_url: string | null;
   like_count: number;
   dislike_count: number;
   user_vote: number | null;
@@ -126,6 +127,7 @@ function postVoteSelect(userVoteExpression: string): string {
     p.created_at,
     u.username,
     u.display_name,
+    u.avatar_url,
     COALESCE((SELECT COUNT(*) FROM post_votes pv WHERE pv.post_id = p.id AND pv.vote = 1), 0) AS like_count,
     COALESCE((SELECT COUNT(*) FROM post_votes pv WHERE pv.post_id = p.id AND pv.vote = -1), 0) AS dislike_count,
     ${userVoteExpression} AS user_vote

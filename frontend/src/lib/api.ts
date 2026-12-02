@@ -30,6 +30,7 @@ export interface ApiPost {
   hiveId: number | null;
   authorUsername: string;
   authorDisplayName: string;
+  authorAvatarUrl: string | null;
   title: string;
   content: string;
   community: string;

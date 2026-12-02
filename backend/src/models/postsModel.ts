@@ -11,6 +11,7 @@ export interface PostRow {
   created_at: string;
   username: string;
   display_name: string;
+  avatar_url: string | null;
   like_count: number;
   dislike_count: number;
   user_vote: number | null;
@@ -23,6 +24,7 @@ export function mapPost(post: PostRow) {
     hiveId: post.hive_id,
     authorUsername: post.username,
     authorDisplayName: post.display_name,
+    authorAvatarUrl: post.avatar_url,
     title: post.title,
     content: post.content,
     community: post.community,
@@ -39,6 +41,7 @@ function postVoteSelect(userVoteExpression: string): string {
     p.*,
     u.username,
     u.display_name,
+    u.avatar_url,
     COALESCE((SELECT COUNT(*) FROM post_votes pv WHERE pv.post_id = p.id AND pv.vote = 1), 0) AS like_count,
     COALESCE((SELECT COUNT(*) FROM post_votes pv WHERE pv.post_id = p.id AND pv.vote = -1), 0) AS dislike_count,
     ${userVoteExpression} AS user_vote
@@ -249,11 +252,14 @@ export async function createHivePost(
   community: string,
 ): Promise<PostRow> {
   const rows = await query<PostRow>(
-    `INSERT INTO posts (user_id, hive_id, title, content, community, image_url)
-     VALUES ($1, $2, $3, $4, $5, $6)
-     RETURNING id, user_id, hive_id, title, content, community, image_url, created_at,
-      ''::text as username,
-      ''::text as display_name`,
+    `WITH inserted_post AS (
+       INSERT INTO posts (user_id, hive_id, title, content, community, image_url)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING *
+     )
+     SELECT ${postVoteSelect(`0::smallint`)}
+     FROM inserted_post p
+     JOIN users u ON u.id = p.user_id`,
     [userId, hiveId, caption, caption, community, imageUrl],
   );
 
@@ -280,6 +286,7 @@ export async function deletePostByOwner(
      RETURNING id, user_id, hive_id, title, content, community, image_url, created_at,
       ''::text as username,
       ''::text as display_name,
+      NULL::text as avatar_url,
       0::bigint as like_count,
       0::bigint as dislike_count,
       0::smallint as user_vote`,

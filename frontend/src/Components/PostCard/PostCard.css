@@ -45,6 +45,13 @@
   color: var(--body-text);
 }
 
+.post-card-author-avatar {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
 .post-card-delete-button {
   border: 1px solid #e2b5b5;
   background: #fff5f5;
