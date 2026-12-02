@@ -187,19 +187,33 @@ export async function getProfileTopLevelCommentsByUserId(
   userId: number,
   viewerUserId?: number,
 ): Promise<ProfileCommentRow[]> {
+  const viewerId = typeof viewerUserId === "number" ? viewerUserId : null;
+
   return query<ProfileCommentRow>(
     `SELECT ${commentVoteSelect(
-      typeof viewerUserId === "number"
+      viewerId !== null
         ? `COALESCE((SELECT cv.vote FROM comment_votes cv WHERE cv.comment_id = c.id AND cv.user_id = $2 LIMIT 1), 0)`
         : `0::smallint`,
     )}
      FROM comments c
      JOIN users u ON u.id = c.user_id
      JOIN posts p ON p.id = c.post_id
-     WHERE c.user_id = $1 AND c.parent_comment_id IS NULL
+     LEFT JOIN hives h ON h.id = p.hive_id
+     WHERE c.user_id = $1
+       AND c.parent_comment_id IS NULL
+       AND (
+         h.id IS NULL
+         OR h.is_private = false
+         OR h.owner_user_id = $2
+         OR EXISTS (
+           SELECT 1
+           FROM hive_memberships hm
+           WHERE hm.hive_id = h.id AND hm.user_id = $2
+         )
+       )
      ORDER BY c.created_at DESC
      LIMIT 50`,
-    typeof viewerUserId === "number" ? [userId, viewerUserId] : [userId],
+    [userId, viewerId],
   );
 }
 
