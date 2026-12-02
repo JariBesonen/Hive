@@ -194,6 +194,21 @@ function assertImageResponse(response, expectedBytes = TEST_PNG_BYTES) {
   assert.deepEqual(response.body, expectedBytes);
 }
 
+function uploadForm(fields, files) {
+  const form = new FormData();
+  for (const [name, value] of Object.entries(fields)) {
+    form.set(name, value);
+  }
+  for (const [name, filename] of Object.entries(files)) {
+    form.set(
+      name,
+      new Blob([TEST_PNG_BYTES], { type: "image/png" }),
+      filename,
+    );
+  }
+  return form;
+}
+
 async function requestAndApproveMembership(ownerClient, requesterClient, hiveId, requesterId) {
   const request = await requesterClient.post(`/api/hives/${hiveId}/join`, {});
   assert.equal(request.status, 202, "private Hive membership should be pending");
@@ -608,6 +623,187 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
     const hiveBannerName = `hive-banner-${process.pid}.png`;
     const orphanImageName = `orphan-${process.pid}.png`;
     const outsideSecretName = `outside-secret-${process.pid}.txt`;
+
+    await t.test("unauthenticated upload routes reject requests without writing files", async () => {
+      const before = {
+        posts: fs.readdirSync(postUploadsDirectory).sort(),
+        users: fs.readdirSync(userUploadsDirectory).sort(),
+        hives: fs.readdirSync(hiveUploadsDirectory).sort(),
+      };
+      const profileForm = uploadForm(
+        {},
+        {
+          avatarImage: "anonymous-avatar.png",
+          bannerImage: "anonymous-profile-banner.png",
+        },
+      );
+      const requests = [
+        anonymousClient.post(
+          `/api/hives/${privateHive.id}/posts`,
+          uploadForm(
+            { caption: "anonymous upload" },
+            { image: "anonymous-hive-post.png" },
+          ),
+        ),
+        anonymousClient.post(
+          "/api/posts",
+          uploadForm(
+            { hiveId: String(privateHive.id), caption: "anonymous upload" },
+            { image: "anonymous-post.png" },
+          ),
+        ),
+        anonymousClient.post(
+          "/api/hives",
+          uploadForm(
+            { name: "Anonymous Upload Hive", description: "Synthetic test" },
+            { bannerImage: "anonymous-hive-banner.png" },
+          ),
+        ),
+        anonymousClient.patch("/api/profile/settings", profileForm),
+      ];
+
+      for (const request of requests) {
+        assert.equal((await request).status, 401);
+      }
+      assert.deepEqual(fs.readdirSync(postUploadsDirectory).sort(), before.posts);
+      assert.deepEqual(fs.readdirSync(userUploadsDirectory).sort(), before.users);
+      assert.deepEqual(fs.readdirSync(hiveUploadsDirectory).sort(), before.hives);
+    });
+
+    await t.test("rejected post uploads are removed after authorization or validation failures", async () => {
+      const before = fs.readdirSync(postUploadsDirectory).sort();
+      const hivePost = await outsiderClient.post(
+        `/api/hives/${privateHive.id}/posts`,
+        uploadForm(
+          { caption: "unauthorized private upload" },
+          { image: "unauthorized-hive-post.png" },
+        ),
+      );
+      assert.equal(hivePost.status, 403);
+
+      const generalPost = await outsiderClient.post(
+        "/api/posts",
+        uploadForm(
+          { hiveId: String(privateHive.id), caption: "unauthorized upload" },
+          { image: "unauthorized-post.png" },
+        ),
+      );
+      assert.equal(generalPost.status, 403);
+
+      const invalidPost = await ownerClient.post(
+        `/api/hives/${privateHive.id}/posts`,
+        uploadForm({}, { image: "invalid-post.png" }),
+      );
+      assert.equal(invalidPost.status, 400);
+      assert.deepEqual(fs.readdirSync(postUploadsDirectory).sort(), before);
+
+      const usersBefore = fs.readdirSync(userUploadsDirectory).sort();
+      const invalidProfile = await profileOwnerClient.patch(
+        "/api/profile/settings",
+        uploadForm(
+          { isPrivate: "invalid" },
+          {
+            avatarImage: "invalid-avatar.png",
+            bannerImage: "invalid-profile-banner.png",
+          },
+        ),
+      );
+      assert.equal(invalidProfile.status, 400);
+      assert.deepEqual(fs.readdirSync(userUploadsDirectory).sort(), usersBefore);
+
+      const hivesBefore = fs.readdirSync(hiveUploadsDirectory).sort();
+      const invalidHive = await ownerClient.post(
+        "/api/hives",
+        uploadForm(
+          { name: "Invalid Upload Hive" },
+          { bannerImage: "invalid-hive-banner.png" },
+        ),
+      );
+      assert.equal(invalidHive.status, 400);
+      const duplicateHive = await ownerClient.post(
+        "/api/hives",
+        uploadForm(
+          {
+            name: `Private Runtime ${process.pid}`,
+            description: "Synthetic duplicate upload test",
+          },
+          { bannerImage: "duplicate-hive-banner.png" },
+        ),
+      );
+      assert.equal(duplicateHive.status, 409);
+      assert.deepEqual(fs.readdirSync(hiveUploadsDirectory).sort(), hivesBefore);
+    });
+
+    await t.test("legitimate profile, Hive, and post uploads remain stored", async () => {
+      const profileResponse = await profileOwnerClient.patch(
+        "/api/profile/settings",
+        uploadForm(
+          {},
+          {
+            avatarImage: "legitimate-avatar.png",
+            bannerImage: "legitimate-profile-banner.png",
+          },
+        ),
+      );
+      assert.equal(profileResponse.status, 200);
+      for (const imageUrl of [
+        profileResponse.body.user.avatarUrl,
+        profileResponse.body.user.bannerUrl,
+      ]) {
+        assert.ok(imageUrl);
+        assert.equal(
+          fs.existsSync(path.join(userUploadsDirectory, path.basename(imageUrl))),
+          true,
+        );
+      }
+
+      const hiveResponse = await ownerClient.post(
+        "/api/hives",
+        uploadForm(
+          {
+            name: `Upload Runtime ${process.pid}`,
+            description: "Synthetic upload test",
+          },
+          { bannerImage: "legitimate-hive-banner.png" },
+        ),
+      );
+      assert.equal(hiveResponse.status, 201);
+      assert.ok(
+        fs.existsSync(
+          path.join(
+            hiveUploadsDirectory,
+            path.basename(hiveResponse.body.hive.bannerImage),
+          ),
+        ),
+      );
+
+      const postResponse = await ownerClient.post(
+        "/api/posts",
+        uploadForm(
+          {
+            hiveId: String(publicHive.id),
+            caption: "legitimate uploaded post",
+          },
+          { image: "legitimate-post.png" },
+        ),
+      );
+      assert.equal(postResponse.status, 201);
+      assert.ok(
+        fs.existsSync(
+          path.join(
+            postUploadsDirectory,
+            path.basename(postResponse.body.post.imageUrl),
+          ),
+        ),
+      );
+      assert.equal(
+        fs.existsSync(
+          path.join(postUploadsDirectory, path.basename(privatePost.imageUrl)),
+        ),
+        true,
+      );
+    });
+
     fs.writeFileSync(path.join(postUploadsDirectory, nonHiveImageName), TEST_PNG_BYTES);
     fs.writeFileSync(path.join(postUploadsDirectory, orphanImageName), TEST_PNG_BYTES);
     fs.writeFileSync(path.join(userUploadsDirectory, profileAvatarName), TEST_PNG_BYTES);

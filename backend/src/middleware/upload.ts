@@ -12,6 +12,24 @@ fs.mkdirSync(HIVE_UPLOAD_DIR, { recursive: true });
 fs.mkdirSync(POST_UPLOAD_DIR, { recursive: true });
 fs.mkdirSync(USER_UPLOAD_DIR, { recursive: true });
 
+export async function removeUploadedFiles(
+  files: Array<Express.Multer.File | null | undefined>,
+): Promise<void> {
+  await Promise.all(
+    files
+      .filter((file): file is Express.Multer.File => Boolean(file))
+      .map(async (file) => {
+        try {
+          await fs.promises.unlink(file.path);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+            throw error;
+          }
+        }
+      }),
+  );
+}
+
 const storage = multer.diskStorage({
   destination: (_req, _file, callback) => {
     callback(null, HIVE_UPLOAD_DIR);

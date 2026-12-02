@@ -18,6 +18,7 @@ import {
 } from "../controllers/postsController";
 import { uploadHiveBanner } from "../middleware/upload";
 import { uploadHivePostImage } from "../middleware/upload";
+import { requireAuthentication } from "../middleware/requireAuthentication";
 
 const hivesRouter = Router();
 
@@ -34,8 +35,13 @@ hivesRouter.post(
 );
 hivesRouter.post("/:id/follow-requests/:requestId/deny", denyFollowRequest);
 hivesRouter.get("/:id/posts", hivePosts);
-hivesRouter.post("/:id/posts", uploadHivePostImage, createPost);
+hivesRouter.post(
+  "/:id/posts",
+  requireAuthentication,
+  uploadHivePostImage,
+  createPost,
+);
 hivesRouter.get("/:id", getById);
-hivesRouter.post("/", uploadHiveBanner, create);
+hivesRouter.post("/", requireAuthentication, uploadHiveBanner, create);
 
 export default hivesRouter;

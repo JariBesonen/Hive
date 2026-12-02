@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { removeUploadedFiles } from "../middleware/upload";
 import { createNotification } from "../models/notificationsModel.js";
 import {
   approveHiveFollowRequestById,
@@ -54,8 +55,13 @@ function normalizeTags(rawTags: string[] | string | undefined): string[] {
 }
 
 export async function create(req: Request, res: Response): Promise<Response> {
+  const reject = async (status: number, message: string): Promise<Response> => {
+    await removeUploadedFiles([req.file]);
+    return res.status(status).json({ message });
+  };
+
   if (!req.session.userId) {
-    return res.status(401).json({ message: "Not authenticated." });
+    return reject(401, "Not authenticated.");
   }
 
   const { name, description, bannerImage, tags } = req.body as {
@@ -70,9 +76,7 @@ export async function create(req: Request, res: Response): Promise<Response> {
   const trimmedDescription = description?.trim();
 
   if (!trimmedName || !trimmedDescription) {
-    return res
-      .status(400)
-      .json({ message: "Hive name and description are required." });
+    return reject(400, "Hive name and description are required.");
   }
 
   const normalizedTags = normalizeTags(tags);
@@ -84,9 +88,7 @@ export async function create(req: Request, res: Response): Promise<Response> {
     (req.body as { isPrivate?: unknown }).isPrivate !== undefined &&
     parsedIsPrivate === undefined
   ) {
-    return res
-      .status(400)
-      .json({ message: "isPrivate must be a boolean value." });
+    return reject(400, "isPrivate must be a boolean value.");
   }
 
   const uploadedBannerPath = req.file
@@ -107,6 +109,7 @@ export async function create(req: Request, res: Response): Promise<Response> {
 
     return res.status(201).json({ hive: mapHive(hive) });
   } catch (caughtError) {
+    await removeUploadedFiles([req.file]);
     const dbError = caughtError as { code?: string };
     if (dbError.code === "23505") {
       return res.status(409).json({ message: "Hive name already exists." });

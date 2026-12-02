@@ -17,6 +17,7 @@ import {
 } from "../controllers/postsController";
 import { uploadHivePostImage } from "../middleware/upload";
 import { createRateLimitMiddleware } from "../middleware/rateLimit";
+import { requireAuthentication } from "../middleware/requireAuthentication";
 
 const postsRouter = Router();
 const postWriteRateLimit = createRateLimitMiddleware({
@@ -56,6 +57,12 @@ postsRouter.post("/:id/dislike", postWriteRateLimit, dislike);
 postsRouter.post("/:id/save", postWriteRateLimit, save);
 postsRouter.delete("/:id/save", postWriteRateLimit, unsave);
 postsRouter.delete("/:id", postWriteRateLimit, remove);
-postsRouter.post("/", postCreateRateLimit, uploadHivePostImage, create);
+postsRouter.post(
+  "/",
+  postCreateRateLimit,
+  requireAuthentication,
+  uploadHivePostImage,
+  create,
+);
 
 export default postsRouter;

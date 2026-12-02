@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import type { Request, Response } from "express";
+import { removeUploadedFiles } from "../middleware/upload";
 import { findUserByUsername } from "../models/authModel";
 import { createNotification } from "../models/notificationsModel";
 import { mapPost } from "../models/postsModel";
@@ -411,6 +412,18 @@ export async function settings(req: Request, res: Response): Promise<Response> {
     avatarImage?: Express.Multer.File[];
     bannerImage?: Express.Multer.File[];
   };
+  const cleanupUploads = () =>
+    removeUploadedFiles([
+      ...(uploadedFiles.avatarImage ?? []),
+      ...(uploadedFiles.bannerImage ?? []),
+    ]);
+  const reject = async (
+    status: number,
+    message: string,
+  ): Promise<Response> => {
+    await cleanupUploads();
+    return res.status(status).json({ message });
+  };
 
   const { username, displayName, bio, themePreference, isPrivate } =
     req.body as {
@@ -439,9 +452,15 @@ export async function settings(req: Request, res: Response): Promise<Response> {
     };
   };
 
-  const currentUser = await getProfileUserById(req.session.userId);
+  let currentUser: ProfileUserRow | null;
+  try {
+    currentUser = await getProfileUserById(req.session.userId);
+  } catch (error) {
+    await cleanupUploads();
+    throw error;
+  }
   if (!currentUser) {
-    return res.status(404).json({ message: "User not found." });
+    return reject(404, "User not found.");
   }
 
   const trimmedUsername = username?.trim();
@@ -458,23 +477,27 @@ export async function settings(req: Request, res: Response): Promise<Response> {
   const parsedIsPrivate = parseOptionalBoolean(isPrivate);
 
   if (isPrivate !== undefined && parsedIsPrivate === undefined) {
-    return res
-      .status(400)
-      .json({ message: "isPrivate must be a boolean value." });
+    return reject(400, "isPrivate must be a boolean value.");
   }
 
   if (trimmedUsername) {
     if (!/^[a-zA-Z0-9_]{3,40}$/.test(trimmedUsername)) {
-      return res.status(400).json({
-        message:
-          "Username must be 3-40 characters and contain only letters, numbers, or underscores.",
-      });
+      return reject(
+        400,
+        "Username must be 3-40 characters and contain only letters, numbers, or underscores.",
+      );
     }
 
     if (trimmedUsername.toLowerCase() !== currentUser.username.toLowerCase()) {
-      const existingUser = await findUserByUsername(trimmedUsername);
+      let existingUser;
+      try {
+        existingUser = await findUserByUsername(trimmedUsername);
+      } catch (error) {
+        await cleanupUploads();
+        throw error;
+      }
       if (existingUser) {
-        return res.status(409).json({ message: "Username already exists." });
+        return reject(409, "Username already exists.");
       }
     }
   }
@@ -484,9 +507,7 @@ export async function settings(req: Request, res: Response): Promise<Response> {
     themePreference !== "light" &&
     themePreference !== "dark"
   ) {
-    return res
-      .status(400)
-      .json({ message: "Theme preference must be light or dark." });
+    return reject(400, "Theme preference must be light or dark.");
   }
 
   if (notificationPreferences) {
@@ -498,25 +519,29 @@ export async function settings(req: Request, res: Response): Promise<Response> {
     );
 
     if (hasInvalidPreference) {
-      return res.status(400).json({
-        message: "Notification preferences must be boolean values.",
-      });
+      return reject(400, "Notification preferences must be boolean values.");
     }
   }
 
-  const user = await updateProfileSettings(
-    req.session.userId,
-    trimmedUsername,
-    trimmedDisplayName,
-    trimmedBio,
-    themePreference,
-    notificationPreferences,
-    nextAvatarUrl,
-    nextBannerUrl,
-    parsedIsPrivate,
-  );
+  let user: ProfileUserRow | null;
+  try {
+    user = await updateProfileSettings(
+      req.session.userId,
+      trimmedUsername,
+      trimmedDisplayName,
+      trimmedBio,
+      themePreference,
+      notificationPreferences,
+      nextAvatarUrl,
+      nextBannerUrl,
+      parsedIsPrivate,
+    );
+  } catch (error) {
+    await cleanupUploads();
+    throw error;
+  }
   if (!user) {
-    return res.status(404).json({ message: "User not found." });
+    return reject(404, "User not found.");
   }
 
   if (

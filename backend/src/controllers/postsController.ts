@@ -10,7 +10,11 @@ import {
   mapComment,
   voteOnComment,
 } from "../models/commentsModel";
-import { getHiveById, isUserJoinedHive } from "../models/hivesModel";
+import {
+  getHiveById,
+  isUserJoinedHive,
+  type HiveRow,
+} from "../models/hivesModel";
 import { createNotification } from "../models/notificationsModel.js";
 import {
   canViewPostImage,
@@ -25,6 +29,7 @@ import {
   voteOnPost,
 } from "../models/postsModel";
 import { isPostSaved, savePost, unsavePost } from "../models/profileModel";
+import { removeUploadedFiles } from "../middleware/upload";
 
 const MAX_POST_CONTENT_LENGTH = 2000;
 const MAX_COMMENT_CONTENT_LENGTH = 1000;
@@ -139,14 +144,19 @@ export async function home(req: Request, res: Response): Promise<Response> {
 }
 
 export async function create(req: Request, res: Response): Promise<Response> {
+  const reject = async (status: number, message: string): Promise<Response> => {
+    await removeUploadedFiles([req.file]);
+    return res.status(status).json({ message });
+  };
+
   if (!req.session.userId) {
-    return res.status(401).json({ message: "Not authenticated." });
+    return reject(401, "Not authenticated.");
   }
 
   const rawHiveId = req.body.hiveId ?? req.params.id;
   const hiveId = Number(rawHiveId);
   if (!Number.isInteger(hiveId) || hiveId <= 0) {
-    return res.status(400).json({ message: "Valid hive id is required." });
+    return reject(400, "Valid hive id is required.");
   }
 
   const { caption, content, title } = req.body as {
@@ -158,38 +168,55 @@ export async function create(req: Request, res: Response): Promise<Response> {
   const resolvedCaption = (caption || content || title || "").trim();
 
   if (!resolvedCaption) {
-    return res.status(400).json({ message: "Caption is required." });
+    return reject(400, "Caption is required.");
   }
 
   if (resolvedCaption.length > MAX_POST_CONTENT_LENGTH) {
-    return res.status(400).json({ message: "Caption is too long." });
+    return reject(400, "Caption is too long.");
   }
 
-  const hive = await getHiveById(hiveId);
+  let hive: HiveRow | null;
+  try {
+    hive = await getHiveById(hiveId);
+  } catch (error) {
+    await removeUploadedFiles([req.file]);
+    throw error;
+  }
   if (!hive) {
-    return res.status(404).json({ message: "Hive not found." });
+    return reject(404, "Hive not found.");
   }
 
   if (hive.is_private && hive.owner_user_id !== req.session.userId) {
-    const joined = await isUserJoinedHive(req.session.userId, hiveId);
+    let joined: boolean;
+    try {
+      joined = await isUserJoinedHive(req.session.userId, hiveId);
+    } catch (error) {
+      await removeUploadedFiles([req.file]);
+      throw error;
+    }
     if (!joined) {
-      return res.status(403).json({
-        message: "You must join this private hive before creating posts.",
-      });
+      return reject(
+        403,
+        "You must join this private hive before creating posts.",
+      );
     }
   }
 
   const imageUrl = req.file ? `/uploads/posts/${req.file.filename}` : null;
 
-  const post = await createHivePost(
-    req.session.userId,
-    hiveId,
-    resolvedCaption,
-    imageUrl,
-    hive.name,
-  );
-
-  return res.status(201).json({ post: mapPost(post) });
+  try {
+    const post = await createHivePost(
+      req.session.userId,
+      hiveId,
+      resolvedCaption,
+      imageUrl,
+      hive.name,
+    );
+    return res.status(201).json({ post: mapPost(post) });
+  } catch (error) {
+    await removeUploadedFiles([req.file]);
+    throw error;
+  }
 }
 
 export async function hivePosts(
