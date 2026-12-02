@@ -1,4 +1,7 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const http = require("node:http");
+const os = require("node:os");
 const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 const net = require("node:net");
@@ -8,6 +11,38 @@ const { Client } = require("pg");
 require("dotenv").config({ path: path.resolve(__dirname, "..", ".env") });
 
 const localHosts = new Set(["localhost", "127.0.0.1", "::1"]);
+const TEST_PNG_BYTES = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l0sAAAAASUVORK5CYII=",
+  "base64",
+);
+
+function requestRaw(baseUrl, route, method = "GET", headers = {}) {
+  const target = new URL(baseUrl);
+  return new Promise((resolve, reject) => {
+    const request = http.request(
+      {
+        hostname: target.hostname,
+        port: target.port,
+        path: route,
+        method,
+        headers,
+      },
+      (response) => {
+        const chunks = [];
+        response.on("data", (chunk) => chunks.push(chunk));
+        response.on("end", () => {
+          resolve({
+            status: response.statusCode,
+            headers: response.headers,
+            body: Buffer.concat(chunks),
+          });
+        });
+      },
+    );
+    request.on("error", reject);
+    request.end();
+  });
+}
 
 function getLocalDatabaseUrl() {
   const configuredUrl = process.env.DATABASE_URL;
@@ -37,7 +72,8 @@ class ApiClient {
 
   async request(method, route, body) {
     const headers = {};
-    if (body !== undefined) {
+    const isFormData = body instanceof FormData;
+    if (body !== undefined && !isFormData) {
       headers["content-type"] = "application/json";
     }
     if (this.cookie) {
@@ -47,7 +83,9 @@ class ApiClient {
     const response = await fetch(`${this.baseUrl}${route}`, {
       method,
       headers,
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(body === undefined
+        ? {}
+        : { body: isFormData ? body : JSON.stringify(body) }),
     });
     const setCookies = response.headers.getSetCookie
       ? response.headers.getSetCookie()
@@ -58,6 +96,13 @@ class ApiClient {
 
     const responseBody = await response.json();
     return { status: response.status, body: responseBody };
+  }
+
+  requestResource(route, method = "GET", headers = {}) {
+    return requestRaw(this.baseUrl, route, method, {
+      ...(this.cookie ? { cookie: this.cookie } : {}),
+      ...headers,
+    });
   }
 
   get(route) {
@@ -127,12 +172,26 @@ async function createHive(client, name, isPrivate) {
   return response.body.hive;
 }
 
-async function createHivePost(client, hiveId, content) {
-  const response = await client.post(`/api/hives/${hiveId}/posts`, {
-    caption: content,
-  });
+async function createHivePost(client, hiveId, content, imageBytes) {
+  let body = { caption: content };
+  if (imageBytes) {
+    body = new FormData();
+    body.set("caption", content);
+    body.set(
+      "image",
+      new Blob([imageBytes], { type: "image/png" }),
+      "synthetic.png",
+    );
+  }
+  const response = await client.post(`/api/hives/${hiveId}/posts`, body);
   assert.equal(response.status, 201, `create post: ${response.body.message}`);
   return response.body.post;
+}
+
+function assertImageResponse(response, expectedBytes = TEST_PNG_BYTES) {
+  assert.equal(response.status, 200);
+  assert.match(response.headers["content-type"] || "", /^image\/png/);
+  assert.deepEqual(response.body, expectedBytes);
 }
 
 async function requestAndApproveMembership(ownerClient, requesterClient, hiveId, requesterId) {
@@ -161,6 +220,7 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
   let apiProcess;
   let apiOutput = "";
   let testDatabaseUrl;
+  let temporaryRuntimeDirectory;
 
   try {
     await adminClient.connect();
@@ -197,19 +257,25 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
     `);
 
     const port = await reservePort();
-    const baseUrl = `http://127.0.0.1:${port}`;
+    const baseUrl = `http://localhost:${port}`;
+    temporaryRuntimeDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), `hive-private-image-${process.pid}-`),
+    );
     apiProcess = spawn(
       process.execPath,
-      [path.resolve(__dirname, "..", "node_modules", "tsx", "dist", "cli.mjs"), "server.ts"],
+      [
+        path.resolve(__dirname, "..", "node_modules", "tsx", "dist", "cli.mjs"),
+        path.resolve(__dirname, "..", "server.ts"),
+      ],
       {
-        cwd: path.resolve(__dirname, ".."),
+        cwd: temporaryRuntimeDirectory,
         env: {
           ...process.env,
           DATABASE_URL: testDatabaseUrl,
           NODE_ENV: "test",
           PORT: String(port),
           SESSION_SECRET: "synthetic-private-hive-runtime-tests",
-          FRONTEND_URL: "http://127.0.0.1",
+          FRONTEND_URL: "http://localhost:5173",
         },
         stdio: ["ignore", "pipe", "pipe"],
       },
@@ -253,6 +319,7 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
       ownerClient,
       privateHive.id,
       "synthetic private Hive post",
+      TEST_PNG_BYTES,
     );
 
     await requestAndApproveMembership(
@@ -290,6 +357,94 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
 
     const privateHiveProfile = (client, username) =>
       client.get(`/api/profile/${encodeURIComponent(username)}`);
+
+    await t.test("anonymous visitors cannot retrieve private post images", async () => {
+      const response = await anonymousClient.requestResource(privatePost.imageUrl);
+      assert.equal(response.status, 404);
+      assert.equal(response.body.length, 0);
+    });
+
+    await t.test("non-members cannot retrieve private post images", async () => {
+      const response = await outsiderClient.requestResource(privatePost.imageUrl);
+      assert.equal(response.status, 404);
+      assert.equal(response.body.length, 0);
+    });
+
+    await t.test("pending members cannot retrieve private post images", async () => {
+      const response = await pendingClient.requestResource(privatePost.imageUrl);
+      assert.equal(response.status, 404);
+      assert.equal(response.body.length, 0);
+    });
+
+    await t.test("approved members and owners retrieve exact private image bytes", async () => {
+      const memberImage = await memberClient.requestResource(privatePost.imageUrl);
+      const ownerImage = await ownerClient.requestResource(privatePost.imageUrl);
+      assertImageResponse(memberImage);
+      assertImageResponse(ownerImage);
+    });
+
+    await t.test("GET, HEAD, conditional requests, and cache policy enforce access", async () => {
+      const authorizedGet = await ownerClient.requestResource(
+        privatePost.imageUrl,
+      );
+      assertImageResponse(authorizedGet);
+      assert.match(authorizedGet.headers["cache-control"] || "", /private/);
+      assert.match(authorizedGet.headers["cache-control"] || "", /no-store/);
+
+      const authorizedHead = await memberClient.requestResource(
+        privatePost.imageUrl,
+        "HEAD",
+      );
+      assert.equal(authorizedHead.status, 200);
+      assert.equal(authorizedHead.body.length, 0);
+      assert.equal(
+        Number(authorizedHead.headers["content-length"]),
+        TEST_PNG_BYTES.length,
+      );
+
+      const deniedHead = await anonymousClient.requestResource(
+        privatePost.imageUrl,
+        "HEAD",
+      );
+      assert.equal(deniedHead.status, 404);
+      assert.match(deniedHead.headers["cache-control"] || "", /no-store/);
+
+      const conditionalHeaders = {};
+      if (authorizedGet.headers.etag) {
+        conditionalHeaders["if-none-match"] = authorizedGet.headers.etag;
+      }
+      if (authorizedGet.headers["last-modified"]) {
+        conditionalHeaders["if-modified-since"] =
+          authorizedGet.headers["last-modified"];
+      }
+      assert.ok(Object.keys(conditionalHeaders).length > 0);
+      const deniedConditional = await anonymousClient.requestResource(
+        privatePost.imageUrl,
+        "GET",
+        conditionalHeaders,
+      );
+      assert.equal(deniedConditional.status, 404);
+      assert.equal(deniedConditional.body.length, 0);
+    });
+
+    await t.test("credentialed cross-origin image requests receive CORS headers", async () => {
+      const response = await memberClient.requestResource(
+        privatePost.imageUrl,
+        "GET",
+        { origin: "http://localhost:5173" },
+      );
+      assertImageResponse(response);
+      assert.equal(
+        response.headers["access-control-allow-origin"],
+        "http://localhost:5173",
+      );
+      assert.equal(
+        response.headers["access-control-allow-credentials"],
+        "true",
+      );
+      assert.match(response.headers.vary || "", /Origin/i);
+      assert.match(response.headers.vary || "", /Cookie/i);
+    });
 
     await t.test("logged-out visitors cannot see private Hive profile activity", async () => {
       const ownerProfile = await privateHiveProfile(anonymousClient, owner.username);
@@ -348,8 +503,11 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
     });
 
     await t.test("former members lose private Hive access after leaving", async () => {
+      const beforeLeave = await formerClient.requestResource(privatePost.imageUrl);
+      assertImageResponse(beforeLeave);
       const leave = await formerClient.delete(`/api/hives/${privateHive.id}/join`);
       assert.equal(leave.status, 200);
+      const afterLeave = await formerClient.requestResource(privatePost.imageUrl);
       const formerProfile = await privateHiveProfile(formerClient, former.username);
       const ownerProfile = await privateHiveProfile(formerClient, owner.username);
       const postRequest = await formerClient.get(`/api/posts/${privatePost.id}`);
@@ -360,6 +518,7 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
       assert.equal(profileHasPost(ownerProfile.body, privatePost.id), false);
       assert.equal(postRequest.status, 404);
       assert.equal(hivePostsRequest.status, 403);
+      assert.equal(afterLeave.status, 404);
     });
 
     await t.test("members can save and retrieve private Hive posts", async () => {
@@ -373,7 +532,9 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
     await t.test("members lose saved private-Hive posts after leaving", async () => {
       const leave = await memberClient.delete(`/api/hives/${privateHive.id}/join`);
       assert.equal(leave.status, 200);
+      const image = await memberClient.requestResource(privatePost.imageUrl);
       const saved = await memberClient.get("/api/profile/me/saved");
+      assert.equal(image.status, 404);
       assert.equal(saved.status, 200);
       assert.equal(saved.body.posts.some((post) => post.id === privatePost.id), false);
       const bookmark = await testDatabaseClient.query(
@@ -391,7 +552,9 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
         {},
       );
       assert.equal(request.status, 202);
+      const image = await memberClient.requestResource(privatePost.imageUrl);
       const saved = await memberClient.get("/api/profile/me/saved");
+      assert.equal(image.status, 404);
       assert.equal(saved.status, 200);
       assert.equal(saved.body.posts.some((post) => post.id === privatePost.id), false);
     });
@@ -404,8 +567,10 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
         member.id,
       );
       const saved = await memberClient.get("/api/profile/me/saved");
+      const image = await memberClient.requestResource(privatePost.imageUrl);
       assert.equal(saved.status, 200);
       assert.ok(saved.body.posts.some((post) => post.id === privatePost.id));
+      assertImageResponse(image);
     });
 
     await t.test("Hive owners retain access to saved private-Hive posts", async () => {
@@ -425,21 +590,56 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
       ownerClient,
       publicHive.id,
       "synthetic public Hive post",
+      TEST_PNG_BYTES,
     );
     const publicHiveCommentResponse = await publicAuthorClient.post(
       `/api/posts/${publicHivePost.id}/comments`,
       { content: "synthetic public Hive comment" },
     );
     assert.equal(publicHiveCommentResponse.status, 201);
+
+    const uploadsDirectory = path.join(temporaryRuntimeDirectory, "uploads");
+    const postUploadsDirectory = path.join(uploadsDirectory, "posts");
+    const userUploadsDirectory = path.join(uploadsDirectory, "users");
+    const hiveUploadsDirectory = path.join(uploadsDirectory, "hives");
+    const nonHiveImageName = `non-hive-${process.pid}.png`;
+    const profileAvatarName = `profile-avatar-${process.pid}.png`;
+    const profileBannerName = `profile-banner-${process.pid}.png`;
+    const hiveBannerName = `hive-banner-${process.pid}.png`;
+    const orphanImageName = `orphan-${process.pid}.png`;
+    const outsideSecretName = `outside-secret-${process.pid}.txt`;
+    fs.writeFileSync(path.join(postUploadsDirectory, nonHiveImageName), TEST_PNG_BYTES);
+    fs.writeFileSync(path.join(postUploadsDirectory, orphanImageName), TEST_PNG_BYTES);
+    fs.writeFileSync(path.join(userUploadsDirectory, profileAvatarName), TEST_PNG_BYTES);
+    fs.writeFileSync(path.join(userUploadsDirectory, profileBannerName), TEST_PNG_BYTES);
+    fs.writeFileSync(path.join(hiveUploadsDirectory, hiveBannerName), TEST_PNG_BYTES);
+    fs.writeFileSync(
+      path.join(temporaryRuntimeDirectory, outsideSecretName),
+      "synthetic path traversal sentinel",
+    );
+    await testDatabaseClient.query(
+      `UPDATE users SET avatar_url = $1, banner_url = $2 WHERE id = $3`,
+      [
+        `/uploads/users/${profileAvatarName}`,
+        `/uploads/users/${profileBannerName}`,
+        profileOwner.id,
+      ],
+    );
+    await testDatabaseClient.query(
+      `UPDATE hives SET banner_image = $1 WHERE id = $2`,
+      [`/uploads/hives/${hiveBannerName}`, privateHive.id],
+    );
+
     const nonHivePostResult = await testDatabaseClient.query(
-      `INSERT INTO posts (user_id, title, content, community)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO posts (user_id, title, content, community, image_url)
+       VALUES ($1, $2, $3, $4, $5)
        RETURNING id`,
       [
         publicAuthor.id,
         "synthetic non-Hive post",
         "synthetic non-Hive post",
         "general",
+        `/uploads/posts/${nonHiveImageName}`,
       ],
     );
     const nonHivePostId = nonHivePostResult.rows[0].id;
@@ -503,6 +703,32 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
       );
     });
 
+    await t.test("public-Hive and non-Hive images return their stored bytes", async () => {
+      const publicHiveImage = await anonymousClient.requestResource(
+        publicHivePost.imageUrl,
+      );
+      const nonHiveImage = await anonymousClient.requestResource(
+        `/uploads/posts/${nonHiveImageName}`,
+      );
+      assertImageResponse(publicHiveImage);
+      assertImageResponse(nonHiveImage);
+    });
+
+    await t.test("profile and Hive banner images remain publicly accessible", async () => {
+      const avatar = await anonymousClient.requestResource(
+        `/uploads/users/${profileAvatarName}`,
+      );
+      const profileBanner = await anonymousClient.requestResource(
+        `/uploads/users/${profileBannerName}`,
+      );
+      const hiveBanner = await anonymousClient.requestResource(
+        `/uploads/hives/${hiveBannerName}`,
+      );
+      assertImageResponse(avatar);
+      assertImageResponse(profileBanner);
+      assertImageResponse(hiveBanner);
+    });
+
     await t.test("changing a public Hive to private restricts its existing content", async () => {
       const before = await privateHiveProfile(outsiderClient, owner.username);
       const commenterBefore = await privateHiveProfile(
@@ -535,6 +761,12 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
         `/api/posts/${publicHivePost.id}`,
       );
       const ownerPost = await ownerClient.get(`/api/posts/${publicHivePost.id}`);
+      const outsiderImage = await outsiderClient.requestResource(
+        publicHivePost.imageUrl,
+      );
+      const ownerImage = await ownerClient.requestResource(
+        publicHivePost.imageUrl,
+      );
       const outsiderSaved = await outsiderClient.get("/api/profile/me/saved");
       const ownerSaved = await ownerClient.get("/api/profile/me/saved");
       assert.equal(profileHasPost(after.body, publicHivePost.id), false);
@@ -547,6 +779,8 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
       );
       assert.equal(outsiderPost.status, 404);
       assert.equal(ownerPost.status, 200);
+      assert.equal(outsiderImage.status, 404);
+      assertImageResponse(ownerImage);
       assert.equal(outsiderSaved.status, 200);
       assert.equal(
         outsiderSaved.body.posts.some((post) => post.id === publicHivePost.id),
@@ -567,6 +801,111 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
       assert.equal(saved.status, 200);
       assert.equal(saved.body.posts.some((post) => post.id === publicHivePost.id), false);
       assert.ok(saved.body.posts.some((post) => post.id === nonHivePostId));
+    });
+
+    await t.test("orphaned and missing post images return 404", async () => {
+      const orphan = await ownerClient.requestResource(
+        `/uploads/posts/${orphanImageName}`,
+      );
+      assert.equal(orphan.status, 404);
+      assert.equal(orphan.body.length, 0);
+
+      const missingImageName = `missing-${process.pid}.png`;
+      await testDatabaseClient.query(
+        `INSERT INTO posts (user_id, title, content, community, image_url)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [
+          publicAuthor.id,
+          "synthetic post with missing image",
+          "synthetic post with missing image",
+          "general",
+          `/uploads/posts/${missingImageName}`,
+        ],
+      );
+      const missing = await anonymousClient.requestResource(
+        `/uploads/posts/${missingImageName}`,
+      );
+      assert.equal(missing.status, 404);
+      assert.equal(missing.body.length, 0);
+    });
+
+    await t.test("encoded traversal paths cannot escape the post-image root", async () => {
+      const secretPath = path.join(temporaryRuntimeDirectory, outsideSecretName);
+      const traversalRoutes = [
+        `/uploads/posts/..%2f..%2f${outsideSecretName}`,
+        `/uploads/posts/%2e%2e%5c..%5c${outsideSecretName}`,
+        `/uploads/posts/%252e%252e%252f..%252f${outsideSecretName}`,
+      ];
+      for (const route of traversalRoutes) {
+        const response = await ownerClient.requestResource(route);
+        assert.ok(
+          response.status === 400 || response.status === 404,
+          `${route} should be rejected`,
+        );
+        assert.notDeepEqual(
+          response.body,
+          fs.readFileSync(secretPath),
+          "a traversal response must not contain the outside sentinel",
+        );
+      }
+    });
+
+    await t.test("post-image symlinks cannot escape the upload root", async (symlinkTest) => {
+      const symlinkName = `escape-${process.pid}.png`;
+      const symlinkPath = path.join(postUploadsDirectory, symlinkName);
+      const outsidePath = path.join(temporaryRuntimeDirectory, outsideSecretName);
+      try {
+        fs.symlinkSync(outsidePath, symlinkPath, "file");
+      } catch {
+        try {
+          fs.symlinkSync(userUploadsDirectory, symlinkPath, "junction");
+        } catch (junctionError) {
+          if (
+            junctionError &&
+            ["EPERM", "EACCES", "ENOTSUP"].includes(junctionError.code)
+          ) {
+            symlinkTest.skip(
+              `Symlink creation is unavailable: ${junctionError.code}`,
+            );
+            return;
+          }
+          throw junctionError;
+        }
+      }
+
+      await testDatabaseClient.query(
+        `INSERT INTO posts (user_id, title, content, community, image_url)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [
+          publicAuthor.id,
+          "synthetic symlink image post",
+          "synthetic symlink image post",
+          "general",
+          `/uploads/posts/${symlinkName}`,
+        ],
+      );
+      const response = await publicAuthorClient.requestResource(
+        `/uploads/posts/${symlinkName}`,
+      );
+      assert.equal(response.status, 404);
+      assert.equal(response.body.length, 0);
+    });
+
+    await t.test("database failures return a generic image error", async () => {
+      await testDatabaseClient.query(
+        "ALTER TABLE posts RENAME TO posts_visibility_test_unavailable",
+      );
+      try {
+        const response = await ownerClient.requestResource(privatePost.imageUrl);
+        assert.equal(response.status, 500);
+        assert.deepEqual(JSON.parse(response.body.toString()), {
+          message: "Something went wrong!",
+        });
+      } finally {
+        await testDatabaseClient.query(
+          "ALTER TABLE posts_visibility_test_unavailable RENAME TO posts",
+        );
+      }
     });
 
     await t.test("existing profile privacy restrictions continue working", async () => {
@@ -653,5 +992,8 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
       await adminClient.query(`DROP DATABASE "${databaseName}"`);
     }
     await adminClient.end().catch(() => {});
+    if (temporaryRuntimeDirectory) {
+      fs.rmSync(temporaryRuntimeDirectory, { recursive: true, force: true });
+    }
   }
 });

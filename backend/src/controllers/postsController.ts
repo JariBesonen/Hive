@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import type { Request, Response } from "express";
+import type { NextFunction, Request, Response } from "express";
 import {
   createComment,
   deleteCommentByOwner,
@@ -13,6 +13,7 @@ import {
 import { getHiveById, isUserJoinedHive } from "../models/hivesModel";
 import { createNotification } from "../models/notificationsModel.js";
 import {
+  canViewPostImage,
   createHivePost,
   deletePostByOwner,
   getHivePosts,
@@ -27,6 +28,100 @@ import { isPostSaved, savePost, unsavePost } from "../models/profileModel";
 
 const MAX_POST_CONTENT_LENGTH = 2000;
 const MAX_COMMENT_CONTENT_LENGTH = 1000;
+const POST_UPLOAD_DIR = path.resolve(process.cwd(), "uploads", "posts");
+
+function isWithinDirectory(root: string, target: string): boolean {
+  const relativePath = path.relative(root, target);
+  return (
+    relativePath !== "" &&
+    relativePath !== ".." &&
+    !relativePath.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relativePath)
+  );
+}
+
+function getErrorCode(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null || !("code" in error)) {
+    return undefined;
+  }
+
+  return typeof error.code === "string" ? error.code : undefined;
+}
+
+export async function getPostImage(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  res.set("Cache-Control", "private, no-store, max-age=0");
+  res.vary("Cookie");
+
+  const filename = req.params.filename;
+  if (
+    typeof filename !== "string" ||
+    !filename ||
+    filename === "." ||
+    filename === ".." ||
+    /[\\/\0]/.test(filename) ||
+    path.isAbsolute(filename)
+  ) {
+    res.status(404).end();
+    return;
+  }
+
+  const imageUrl = `/uploads/posts/${filename}`;
+  if (!(await canViewPostImage(imageUrl, req.session.userId))) {
+    res.status(404).end();
+    return;
+  }
+
+  const filePath = path.resolve(POST_UPLOAD_DIR, filename);
+  if (!isWithinDirectory(POST_UPLOAD_DIR, filePath)) {
+    res.status(404).end();
+    return;
+  }
+
+  let realPath: string;
+  try {
+    const [realRoot, resolvedPath] = await Promise.all([
+      fs.promises.realpath(POST_UPLOAD_DIR),
+      fs.promises.realpath(filePath),
+    ]);
+    if (!isWithinDirectory(realRoot, resolvedPath)) {
+      res.status(404).end();
+      return;
+    }
+
+    const fileStats = await fs.promises.stat(resolvedPath);
+    if (!fileStats.isFile()) {
+      res.status(404).end();
+      return;
+    }
+    realPath = resolvedPath;
+  } catch (error) {
+    const code = getErrorCode(error);
+    if (code === "ENOENT" || code === "ENOTDIR") {
+      res.status(404).end();
+      return;
+    }
+    throw error;
+  }
+
+  res.sendFile(realPath, { cacheControl: false }, (error) => {
+    if (!error) {
+      return;
+    }
+    const code = getErrorCode(error);
+    if (
+      !res.headersSent &&
+      (code === "ENOENT" || code === "ENOTDIR")
+    ) {
+      res.status(404).end();
+      return;
+    }
+    next(error);
+  });
+}
 
 export async function explore(req: Request, res: Response): Promise<Response> {
   const posts = await getRecommendedPosts(req.session.userId);

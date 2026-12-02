@@ -214,6 +214,33 @@ export async function getPostById(
   return rows[0] ?? null;
 }
 
+export async function canViewPostImage(
+  imageUrl: string,
+  userId?: number,
+): Promise<boolean> {
+  const rows = await query<{ allowed: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1
+       FROM posts p
+       LEFT JOIN hives h ON h.id = p.hive_id
+       WHERE p.image_url = $1
+         AND (
+           h.id IS NULL
+           OR h.is_private = false
+           OR h.owner_user_id = $2
+           OR EXISTS (
+             SELECT 1
+             FROM hive_memberships hm
+             WHERE hm.hive_id = h.id AND hm.user_id = $2
+           )
+         )
+     ) AS allowed`,
+    [imageUrl, userId ?? null],
+  );
+
+  return rows[0]?.allowed ?? false;
+}
+
 export async function createHivePost(
   userId: number,
   hiveId: number,

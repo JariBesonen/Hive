@@ -47,6 +47,21 @@ npm run dev
 
 The API runs on `http://localhost:5000` by default.
 
+### Post image access
+
+Post images keep their `/uploads/posts/...` URLs, but are served only after
+checking the current post and Hive membership. Configure `VITE_API_URL` to the
+backend origin and `FRONTEND_URL` to the exact frontend origin; credentialed
+post-image requests are allowed only from that configured origin. The local
+defaults (`localhost:5173` and `localhost:5000`) are different origins but
+same-site, so the existing `SameSite=Lax` session cookie can be used.
+
+In production, keep the frontend and API on the same site (for example,
+separate subdomains) to retain the current `SameSite=Lax` cookie policy. A
+truly cross-site deployment will not send that cookie with image subrequests;
+use a same-site proxy/domain arrangement rather than broadening CORS or
+weakening cookie settings without a separate CSRF and session-security review.
+
 ### Optional sample content
 
 To populate the local database with synthetic profiles and text-only community

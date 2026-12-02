@@ -13,6 +13,7 @@ import notificationsRouter from "./src/routes/notifications.js";
 import postsRouter from "./src/routes/posts";
 import profileRouter from "./src/routes/profile";
 import searchRouter from "./src/routes/search";
+import { getPostImage } from "./src/controllers/postsController";
 
 const app = express();
 const PORT = Number(process.env.PORT) || 5000;
@@ -47,7 +48,14 @@ app.use(
 app.use(cookieParser());
 app.use(express.json({ limit: "5mb" }));
 app.use(express.urlencoded({ extended: true, limit: "5mb" }));
-app.use("/uploads", express.static(path.resolve(process.cwd(), "uploads")));
+app.use(
+  "/uploads/users",
+  express.static(path.resolve(process.cwd(), "uploads", "users")),
+);
+app.use(
+  "/uploads/hives",
+  express.static(path.resolve(process.cwd(), "uploads", "hives")),
+);
 
 // Session configuration
 app.use(
@@ -63,6 +71,8 @@ app.use(
     },
   }),
 );
+
+app.get("/uploads/posts/:filename", getPostImage);
 
 // Routes
 app.get("/", (_req: Request, res: Response) => {
@@ -87,6 +97,10 @@ app.use("/api/search", searchRouter);
 
 // Error handling middleware
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+  if (res.headersSent) {
+    return _next(err);
+  }
+
   const typedError = err as Error & {
     status?: number;
     statusCode?: number;

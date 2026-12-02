@@ -614,7 +614,12 @@ export default function PostCard({
       <h3>{post.title}</h3>
       {imageSrc ? (
         <div className="post-card-image-wrapper">
-          <img className="post-card-image" src={imageSrc} alt={post.title} />
+          <img
+            className="post-card-image"
+            src={imageSrc}
+            alt={post.title}
+            crossOrigin="use-credentials"
+          />
         </div>
       ) : null}
       {shouldRenderBody ? <p>{post.content}</p> : null}

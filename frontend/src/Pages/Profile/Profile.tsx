@@ -766,6 +766,7 @@ export default function Profile() {
                                   className="profile-post-image"
                                   src={imageSrc}
                                   alt={item.post.title}
+                                  crossOrigin="use-credentials"
                                 />
                               ) : null}
                               <h4>{item.post.title}</h4>
@@ -811,6 +812,7 @@ export default function Profile() {
                                 className="profile-post-image"
                                 src={imageSrc}
                                 alt={item.post.title}
+                                crossOrigin="use-credentials"
                               />
                             ) : null}
                             <h4>{item.post.title}</h4>
@@ -861,6 +863,7 @@ export default function Profile() {
                                 className="profile-post-image"
                                 src={imageSrc}
                                 alt={post.title}
+                                crossOrigin="use-credentials"
                               />
                             ) : null}
                             <h4>{post.title}</h4>
@@ -901,6 +904,7 @@ export default function Profile() {
                               className="profile-post-image"
                               src={imageSrc}
                               alt={post.title}
+                              crossOrigin="use-credentials"
                             />
                           ) : null}
                           <h4>{post.title}</h4>
@@ -959,6 +963,7 @@ export default function Profile() {
                               className="profile-post-image"
                               src={imageSrc}
                               alt={post.title}
+                              crossOrigin="use-credentials"
                             />
                           ) : null}
                           <h4>{post.title}</h4>
