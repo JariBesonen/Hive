@@ -47,7 +47,7 @@ export async function findUserByUsername(
   username: string,
 ): Promise<UserRow | null> {
   const rows = await query<UserRow>(
-    "SELECT * FROM users WHERE username = $1 LIMIT 1",
+    "SELECT * FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1",
     [username],
   );
 
@@ -59,7 +59,7 @@ export async function findUserByUsernameOrEmail(
   email: string,
 ): Promise<UserRow | null> {
   const rows = await query<UserRow>(
-    "SELECT * FROM users WHERE username = $1 OR email = $2 LIMIT 1",
+    "SELECT * FROM users WHERE LOWER(username) = LOWER($1) OR email = $2 LIMIT 1",
     [username, email],
   );
 
@@ -70,7 +70,7 @@ export async function findUserByIdentity(
   identity: string,
 ): Promise<UserRow | null> {
   const rows = await query<UserRow>(
-    "SELECT * FROM users WHERE username = $1 OR email = $1 LIMIT 1",
+    "SELECT * FROM users WHERE LOWER(username) = LOWER($1) OR email = $1 LIMIT 1",
     [identity],
   );
 

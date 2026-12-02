@@ -361,6 +361,80 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
       assert.equal(afterLogout.body.user, null);
     });
 
+    await t.test("usernames are unique regardless of case", async () => {
+      const username = `CaseUser${process.pid}`;
+      const lowerUsername = username.toLowerCase();
+      const usernameClient = new ApiClient(baseUrl);
+      const caseUser = await register(usernameClient, username);
+
+      const duplicateRegistrationClient = new ApiClient(baseUrl);
+      const duplicateRegistration = await duplicateRegistrationClient.post(
+        "/api/auth/register",
+        {
+          username: lowerUsername,
+          email: `duplicate_${process.pid}@example.invalid`,
+          password: "synthetic-test-password",
+        },
+      );
+      assert.equal(duplicateRegistration.status, 409);
+
+      const lowercaseProfile = await anonymousClient.get(
+        `/api/profile/${lowerUsername}`,
+      );
+      assert.equal(lowercaseProfile.status, 200);
+      assert.equal(lowercaseProfile.body.user.username, username);
+
+      const loginClient = new ApiClient(baseUrl);
+      const login = await loginClient.post("/api/auth/login", {
+        identity: lowerUsername,
+        password: "synthetic-test-password",
+      });
+      assert.equal(login.status, 200);
+      assert.equal(login.body.user.id, caseUser.id);
+
+      const changeOwnCapitalization = await usernameClient.patch(
+        "/api/profile/settings",
+        { username: username.toUpperCase() },
+      );
+      assert.equal(changeOwnCapitalization.status, 200);
+      assert.equal(
+        changeOwnCapitalization.body.user.username,
+        username.toUpperCase(),
+      );
+
+      const profileAfterCapitalizationChange = await anonymousClient.get(
+        `/api/profile/${lowerUsername}`,
+      );
+      assert.equal(profileAfterCapitalizationChange.status, 200);
+      assert.equal(
+        profileAfterCapitalizationChange.body.user.username,
+        username.toUpperCase(),
+      );
+
+      const otherUserClient = new ApiClient(baseUrl);
+      await register(otherUserClient, `OtherUser${process.pid}`);
+      const conflictingUsernameChange = await otherUserClient.patch(
+        "/api/profile/settings",
+        { username: lowerUsername },
+      );
+      assert.equal(conflictingUsernameChange.status, 409);
+
+      await assert.rejects(
+        testDatabaseClient.query(
+          `INSERT INTO users (username, email, password_hash, display_name)
+           VALUES ($1, $2, $3, $1)`,
+          [
+            lowerUsername,
+            `direct_${process.pid}@example.invalid`,
+            "synthetic-test-hash",
+          ],
+        ),
+        (error) =>
+          error.code === "23505" &&
+          error.constraint === "users_username_lower_unique_idx",
+      );
+    });
+
     const authorDisplayName = `Synthetic Owner ${process.pid}`;
     const authorAvatarUrl = "/uploads/users/synthetic-owner.png";
     await testDatabaseClient.query(

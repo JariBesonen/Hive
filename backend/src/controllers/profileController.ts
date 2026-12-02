@@ -28,6 +28,15 @@ import {
   type ProfileUserRow,
 } from "../models/profileModel";
 
+function isUniqueConstraintViolation(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "23505"
+  );
+}
+
 function mapPublicProfileUser(user: ProfileUserRow) {
   return {
     id: user.id,
@@ -537,6 +546,9 @@ export async function settings(req: Request, res: Response): Promise<Response> {
       parsedIsPrivate,
     );
   } catch (error) {
+    if (isUniqueConstraintViolation(error)) {
+      return reject(409, "Username already exists.");
+    }
     await cleanupUploads();
     throw error;
   }

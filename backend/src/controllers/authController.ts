@@ -13,6 +13,15 @@ import { hashPassword, verifyPassword } from "../utils/password";
 const MAX_USERNAME_LENGTH = 40;
 const MAX_EMAIL_LENGTH = 120;
 
+function isUniqueConstraintViolation(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "23505"
+  );
+}
+
 export async function register(req: Request, res: Response): Promise<Response> {
   const { username, email, password } = req.body as {
     username?: string;
@@ -60,15 +69,24 @@ export async function register(req: Request, res: Response): Promise<Response> {
   }
 
   const passwordHash = hashPassword(password);
-  const user = await createUser(
-    normalizedUsername,
-    normalizedEmail,
-    passwordHash,
-  );
-  req.session.userId = user.id;
-  req.session.isGuest = false;
+  try {
+    const user = await createUser(
+      normalizedUsername,
+      normalizedEmail,
+      passwordHash,
+    );
+    req.session.userId = user.id;
+    req.session.isGuest = false;
 
-  return res.status(201).json({ user: sanitizeUser(user) });
+    return res.status(201).json({ user: sanitizeUser(user) });
+  } catch (error) {
+    if (isUniqueConstraintViolation(error)) {
+      return res
+        .status(409)
+        .json({ message: "Username or email already exists." });
+    }
+    throw error;
+  }
 }
 
 export async function login(req: Request, res: Response): Promise<Response> {

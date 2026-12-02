@@ -15,6 +15,35 @@ export async function initDatabase(): Promise<void> {
     );`,
   );
 
+  const usernameIndex = await query<{ exists: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1
+       FROM pg_indexes
+       WHERE schemaname = current_schema()
+         AND tablename = 'users'
+         AND indexname = 'users_username_lower_unique_idx'
+     ) AS exists`,
+  );
+  if (!usernameIndex[0]?.exists) {
+    const conflictingUsernames = await query<{ username_key: string }>(
+      `SELECT LOWER(username) AS username_key
+       FROM users
+       GROUP BY LOWER(username)
+       HAVING COUNT(*) > 1
+       LIMIT 1`,
+    );
+    if (conflictingUsernames.length > 0) {
+      throw new Error(
+        "Cannot enforce case-insensitive username uniqueness: conflicting usernames already exist. Resolve them manually before starting the backend; no accounts were changed.",
+      );
+    }
+
+    await query(
+      `CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_unique_idx
+       ON users (LOWER(username));`,
+    );
+  }
+
   await query(
     `ALTER TABLE users
      ADD COLUMN IF NOT EXISTS theme_preference VARCHAR(10) NOT NULL DEFAULT 'dark';`,
