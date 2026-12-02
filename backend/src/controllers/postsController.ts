@@ -264,7 +264,7 @@ export async function remove(req: Request, res: Response): Promise<Response> {
     return res.status(400).json({ message: "Invalid post id." });
   }
 
-  const post = await getPostById(postId);
+  const post = await getPostById(postId, req.session.userId);
   if (!post) {
     return res.status(404).json({ message: "Post not found." });
   }

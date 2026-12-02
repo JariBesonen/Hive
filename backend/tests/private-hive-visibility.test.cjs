@@ -1167,6 +1167,68 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
       assert.ok(profileHasPost(followerView.body, privateProfilePostId));
       assert.ok(profileHasComment(followerView.body, privateProfileCommentId));
     });
+
+    await t.test("authors can delete private-Hive posts without allowing others to delete them", async () => {
+      const deniedPrivateDelete = await outsiderClient.delete(
+        `/api/posts/${privatePost.id}`,
+      );
+      assert.equal(deniedPrivateDelete.status, 404);
+      const privatePostStillExists = await testDatabaseClient.query(
+        "SELECT id FROM posts WHERE id = $1",
+        [privatePost.id],
+      );
+      assert.equal(privatePostStillExists.rowCount, 1);
+
+      const ownerPrivateDelete = await ownerClient.delete(
+        `/api/posts/${privatePost.id}`,
+      );
+      assert.equal(ownerPrivateDelete.status, 200);
+
+      const memberPost = await createHivePost(
+        memberClient,
+        privateHive.id,
+        "synthetic member-authored private Hive post",
+      );
+      const deniedMemberDelete = await outsiderClient.delete(
+        `/api/posts/${memberPost.id}`,
+      );
+      assert.equal(deniedMemberDelete.status, 404);
+      const memberPostStillExists = await testDatabaseClient.query(
+        "SELECT id FROM posts WHERE id = $1",
+        [memberPost.id],
+      );
+      assert.equal(memberPostStillExists.rowCount, 1);
+
+      const memberDelete = await memberClient.delete(
+        `/api/posts/${memberPost.id}`,
+      );
+      assert.equal(memberDelete.status, 200);
+
+      const deleteTestHive = await createHive(
+        ownerClient,
+        `Delete Runtime ${process.pid}`,
+        false,
+      );
+      const publicDeletePost = await createHivePost(
+        ownerClient,
+        deleteTestHive.id,
+        "synthetic public post for deletion",
+      );
+      const deniedPublicDelete = await outsiderClient.delete(
+        `/api/posts/${publicDeletePost.id}`,
+      );
+      assert.equal(deniedPublicDelete.status, 403);
+      const publicPostStillExists = await testDatabaseClient.query(
+        "SELECT id FROM posts WHERE id = $1",
+        [publicDeletePost.id],
+      );
+      assert.equal(publicPostStillExists.rowCount, 1);
+
+      const ownerPublicDelete = await ownerClient.delete(
+        `/api/posts/${publicDeletePost.id}`,
+      );
+      assert.equal(ownerPublicDelete.status, 200);
+    });
   } finally {
     if (apiProcess && apiProcess.exitCode === null) {
       apiProcess.kill();
