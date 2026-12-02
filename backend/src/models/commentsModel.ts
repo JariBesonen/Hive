@@ -177,17 +177,10 @@ export async function deleteCommentByOwner(
   ownerUserId: number,
 ): Promise<CommentRow | null> {
   const rows = await query<CommentReferenceRow>(
-    `WITH RECURSIVE descendants AS (
-       SELECT id FROM comments WHERE id = $1 AND user_id = $2
-       UNION ALL
-       SELECT c.id
-       FROM comments c
-       JOIN descendants d ON c.parent_comment_id = d.id
-     )
-     UPDATE comments
+    `UPDATE comments
      SET deleted_at = COALESCE(deleted_at, NOW()),
          content = '[deleted]'
-     WHERE id IN (SELECT id FROM descendants)
+     WHERE id = $1 AND user_id = $2
      RETURNING id, post_id, user_id, deleted_at`,
     [commentId, ownerUserId],
   );

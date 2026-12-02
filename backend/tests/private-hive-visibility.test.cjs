@@ -397,6 +397,66 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
     );
     assert.equal(pendingRequest.status, 202);
 
+    await t.test("deleting a comment preserves nested replies", async () => {
+      const parentResponse = await ownerClient.post(
+        `/api/posts/${privatePost.id}/comments`,
+        { content: "synthetic parent comment" },
+      );
+      assert.equal(parentResponse.status, 201);
+      const parent = parentResponse.body.comment;
+
+      const childResponse = await memberClient.post(
+        `/api/posts/${privatePost.id}/comments`,
+        { content: "synthetic child reply", parentCommentId: parent.id },
+      );
+      assert.equal(childResponse.status, 201);
+      const child = childResponse.body.comment;
+
+      const grandchildResponse = await ownerClient.post(
+        `/api/posts/${privatePost.id}/comments`,
+        { content: "synthetic grandchild reply", parentCommentId: child.id },
+      );
+      assert.equal(grandchildResponse.status, 201);
+      const grandchild = grandchildResponse.body.comment;
+
+      const unauthorizedDelete = await memberClient.delete(
+        `/api/posts/${privatePost.id}/comments/${parent.id}`,
+      );
+      assert.equal(unauthorizedDelete.status, 403);
+
+      const deleteResponse = await ownerClient.delete(
+        `/api/posts/${privatePost.id}/comments/${parent.id}`,
+      );
+      assert.equal(deleteResponse.status, 200);
+      assert.equal(deleteResponse.body.comment.content, "[deleted]");
+      assert.equal(deleteResponse.body.comment.isDeleted, true);
+
+      const commentsResponse = await ownerClient.get(
+        `/api/posts/${privatePost.id}/comments`,
+      );
+      assert.equal(commentsResponse.status, 200);
+      const deletedParent = commentsResponse.body.comments.find(
+        (comment) => comment.id === parent.id,
+      );
+      assert.ok(deletedParent, "deleted parent should remain in the tree");
+      assert.equal(deletedParent.content, "[deleted]");
+      assert.equal(deletedParent.isDeleted, true);
+      assert.equal(deletedParent.replies.length, 1);
+      assert.equal(deletedParent.replies[0].id, child.id);
+      assert.equal(deletedParent.replies[0].content, "synthetic child reply");
+      assert.equal(deletedParent.replies[0].isDeleted, false);
+      assert.equal(deletedParent.replies[0].replies.length, 1);
+      assert.equal(
+        deletedParent.replies[0].replies[0].id,
+        grandchild.id,
+      );
+      assert.equal(
+        deletedParent.replies[0].replies[0].content,
+        "synthetic grandchild reply",
+      );
+      assert.equal(deletedParent.replies[0].replies[0].isDeleted, false);
+    });
+
     const privateHiveProfile = (client, username) =>
       client.get(`/api/profile/${encodeURIComponent(username)}`);
 

@@ -240,15 +240,6 @@ export default function PostCard({
     });
   }
 
-  function markSubtreeDeleted(node: ApiComment): ApiComment {
-    return {
-      ...node,
-      content: "[deleted]",
-      isDeleted: true,
-      replies: node.replies.map(markSubtreeDeleted),
-    };
-  }
-
   function updateCommentInTree(
     nodes: ApiComment[],
     targetCommentId: number,
@@ -419,8 +410,9 @@ export default function PostCard({
       const response = await api.deleteComment(post.id, commentId);
       setComments((current) =>
         updateCommentInTree(current, commentId, (node) => ({
-          ...markSubtreeDeleted(node),
+          ...node,
           content: response.comment.content,
+          isDeleted: response.comment.isDeleted,
           userVote: response.comment.userVote,
           likeCount: response.comment.likeCount,
           dislikeCount: response.comment.dislikeCount,
@@ -454,15 +446,32 @@ export default function PostCard({
 
   function renderComments(commentList: ApiComment[], depth = 0) {
     return commentList
-      .filter((comment) => !comment.isDeleted)
       .map((comment) => {
+        const commentStyle = {
+          marginLeft: `${Math.min(depth, 3) * 1.05}rem`,
+        };
+        if (comment.isDeleted) {
+          return (
+            <div
+              key={comment.id}
+              className="post-card-comment"
+              style={commentStyle}
+            >
+              <p className="post-card-comment-deleted">Comment deleted</p>
+              {comment.replies.length > 0
+                ? renderComments(comment.replies, depth + 1)
+                : null}
+            </div>
+          );
+        }
+
         const replyDraft = replyDraftByCommentId[comment.id] || "";
 
         return (
           <div
             key={comment.id}
             className="post-card-comment"
-            style={{ marginLeft: `${Math.min(depth, 3) * 1.05}rem` }}
+            style={commentStyle}
           >
             <div className="post-card-comment-meta">
               <span>{`@${comment.authorUsername}`}</span>
