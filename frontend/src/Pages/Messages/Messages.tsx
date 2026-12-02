@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../lib/api";
 import type { ApiConversation, ApiMessage } from "../../lib/api";
@@ -8,12 +8,11 @@ import "./Messages.css";
 export function Messages() {
   const { currentUser } = useAuth();
   const { userId } = useParams<{ userId?: string }>();
+  const navigate = useNavigate();
 
   const [conversations, setConversations] = useState<ApiConversation[]>([]);
   const [messages, setMessages] = useState<ApiMessage[]>([]);
-  const [selectedUserId, setSelectedUserId] = useState<number | null>(
-    userId ? Number(userId) : null,
-  );
+  const selectedUserId = userId ? Number(userId) : null;
   const [messageContent, setMessageContent] = useState("");
   const [error, setError] = useState<string | null>(null);
   const messageListRef = useRef<HTMLDivElement>(null);
@@ -125,7 +124,7 @@ export function Messages() {
                 className={`conversation-item ${
                   selectedUserId === conv.otherUserId ? "active" : ""
                 }`}
-                onClick={() => setSelectedUserId(conv.otherUserId)}
+                onClick={() => navigate(`/messages/${conv.otherUserId}`)}
               >
                 {conv.otherUserAvatarUrl && (
                   <img
@@ -162,7 +161,7 @@ export function Messages() {
                 type="button"
                 className="messages-back-button"
                 aria-label="Back to conversations"
-                onClick={() => setSelectedUserId(null)}
+                onClick={() => navigate("/messages")}
               >
                 <span aria-hidden="true">&larr;</span>
               </button>
