@@ -362,6 +362,60 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
       assert.equal(hivePostsRequest.status, 403);
     });
 
+    await t.test("members can save and retrieve private Hive posts", async () => {
+      const save = await memberClient.post(`/api/posts/${privatePost.id}/save`, {});
+      assert.equal(save.status, 200);
+      const saved = await memberClient.get("/api/profile/me/saved");
+      assert.equal(saved.status, 200);
+      assert.ok(saved.body.posts.some((post) => post.id === privatePost.id));
+    });
+
+    await t.test("members lose saved private-Hive posts after leaving", async () => {
+      const leave = await memberClient.delete(`/api/hives/${privateHive.id}/join`);
+      assert.equal(leave.status, 200);
+      const saved = await memberClient.get("/api/profile/me/saved");
+      assert.equal(saved.status, 200);
+      assert.equal(saved.body.posts.some((post) => post.id === privatePost.id), false);
+      const bookmark = await testDatabaseClient.query(
+        `SELECT EXISTS (
+           SELECT 1 FROM saved_posts WHERE user_id = $1 AND post_id = $2
+         ) AS exists`,
+        [member.id, privatePost.id],
+      );
+      assert.equal(bookmark.rows[0].exists, true);
+    });
+
+    await t.test("pending membership does not restore saved-post access", async () => {
+      const request = await memberClient.post(
+        `/api/hives/${privateHive.id}/join`,
+        {},
+      );
+      assert.equal(request.status, 202);
+      const saved = await memberClient.get("/api/profile/me/saved");
+      assert.equal(saved.status, 200);
+      assert.equal(saved.body.posts.some((post) => post.id === privatePost.id), false);
+    });
+
+    await t.test("approved rejoining restores previously saved private posts", async () => {
+      await requestAndApproveMembership(
+        ownerClient,
+        memberClient,
+        privateHive.id,
+        member.id,
+      );
+      const saved = await memberClient.get("/api/profile/me/saved");
+      assert.equal(saved.status, 200);
+      assert.ok(saved.body.posts.some((post) => post.id === privatePost.id));
+    });
+
+    await t.test("Hive owners retain access to saved private-Hive posts", async () => {
+      const save = await ownerClient.post(`/api/posts/${privatePost.id}/save`, {});
+      assert.equal(save.status, 200);
+      const saved = await ownerClient.get("/api/profile/me/saved");
+      assert.equal(saved.status, 200);
+      assert.ok(saved.body.posts.some((post) => post.id === privatePost.id));
+    });
+
     const publicHive = await createHive(
       ownerClient,
       `Public Runtime ${process.pid}`,
@@ -394,6 +448,23 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
       { content: "synthetic non-Hive comment" },
     );
     assert.equal(nonHiveCommentResponse.status, 201);
+
+    await t.test("saved public-Hive and non-Hive posts remain accessible", async () => {
+      const publicSave = await outsiderClient.post(
+        `/api/posts/${publicHivePost.id}/save`,
+        {},
+      );
+      const nonHiveSave = await outsiderClient.post(
+        `/api/posts/${nonHivePostId}/save`,
+        {},
+      );
+      assert.equal(publicSave.status, 200);
+      assert.equal(nonHiveSave.status, 200);
+      const saved = await outsiderClient.get("/api/profile/me/saved");
+      assert.equal(saved.status, 200);
+      assert.ok(saved.body.posts.some((post) => post.id === publicHivePost.id));
+      assert.ok(saved.body.posts.some((post) => post.id === nonHivePostId));
+    });
 
     await t.test("public Hive and non-Hive posts/comments remain accessible", async () => {
       const publicHivePosts = await anonymousClient.get(
@@ -445,6 +516,11 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
           publicHiveCommentResponse.body.comment.id,
         ),
       );
+      const saveAsOwner = await ownerClient.post(
+        `/api/posts/${publicHivePost.id}/save`,
+        {},
+      );
+      assert.equal(saveAsOwner.status, 200);
       const changePrivacy = await ownerClient.patch(
         `/api/hives/${publicHive.id}/privacy`,
         { isPrivate: true },
@@ -459,6 +535,8 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
         `/api/posts/${publicHivePost.id}`,
       );
       const ownerPost = await ownerClient.get(`/api/posts/${publicHivePost.id}`);
+      const outsiderSaved = await outsiderClient.get("/api/profile/me/saved");
+      const ownerSaved = await ownerClient.get("/api/profile/me/saved");
       assert.equal(profileHasPost(after.body, publicHivePost.id), false);
       assert.equal(
         profileHasComment(
@@ -469,6 +547,26 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
       );
       assert.equal(outsiderPost.status, 404);
       assert.equal(ownerPost.status, 200);
+      assert.equal(outsiderSaved.status, 200);
+      assert.equal(
+        outsiderSaved.body.posts.some((post) => post.id === publicHivePost.id),
+        false,
+      );
+      assert.ok(outsiderSaved.body.posts.some((post) => post.id === nonHivePostId));
+      assert.equal(ownerSaved.status, 200);
+      assert.ok(ownerSaved.body.posts.some((post) => post.id === publicHivePost.id));
+    });
+
+    await t.test("pending membership does not restore saved public-Hive posts", async () => {
+      const request = await outsiderClient.post(
+        `/api/hives/${publicHive.id}/join`,
+        {},
+      );
+      assert.equal(request.status, 202);
+      const saved = await outsiderClient.get("/api/profile/me/saved");
+      assert.equal(saved.status, 200);
+      assert.equal(saved.body.posts.some((post) => post.id === publicHivePost.id), false);
+      assert.ok(saved.body.posts.some((post) => post.id === nonHivePostId));
     });
 
     await t.test("existing profile privacy restrictions continue working", async () => {

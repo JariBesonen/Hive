@@ -527,7 +527,18 @@ export async function getSavedPostsByUserId(
      FROM posts p
      JOIN users u ON u.id = p.user_id
      JOIN saved_posts sp ON sp.post_id = p.id
+     LEFT JOIN hives h ON h.id = p.hive_id
      WHERE sp.user_id = $1
+       AND (
+         h.id IS NULL
+         OR h.is_private = false
+         OR h.owner_user_id = $1
+         OR EXISTS (
+           SELECT 1
+           FROM hive_memberships hm
+           WHERE hm.hive_id = h.id AND hm.user_id = $1
+         )
+       )
      ORDER BY sp.created_at DESC`,
     [userId],
   );
