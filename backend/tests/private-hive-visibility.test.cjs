@@ -273,28 +273,14 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
 
     testDatabaseClient = new Client({ connectionString: testDatabaseUrl });
     await testDatabaseClient.connect();
-    await testDatabaseClient.query(`
-      CREATE TABLE users (
-        id SERIAL PRIMARY KEY,
-        username VARCHAR(40) UNIQUE NOT NULL,
-        email VARCHAR(120) UNIQUE NOT NULL,
-        password_hash TEXT NOT NULL,
-        display_name VARCHAR(60) NOT NULL,
-        bio TEXT NOT NULL DEFAULT '',
-        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
-      );
-      CREATE TABLE hives (
-        id SERIAL PRIMARY KEY,
-        owner_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        name VARCHAR(80) UNIQUE NOT NULL,
-        description TEXT NOT NULL,
-        banner_image TEXT,
-        tags TEXT[] NOT NULL DEFAULT '{}',
-        is_private BOOLEAN NOT NULL DEFAULT false,
-        created_at TIMESTAMP NOT NULL DEFAULT NOW()
-      );
-    `);
+    const tablesBeforeInitialization = await testDatabaseClient.query(
+      "SELECT tablename FROM pg_tables WHERE schemaname = current_schema()",
+    );
+    assert.equal(
+      tablesBeforeInitialization.rowCount,
+      0,
+      "test database should be empty before backend initialization",
+    );
     const port = await reservePort();
     const baseUrl = `http://localhost:${port}`;
     temporaryRuntimeDirectory = fs.mkdtempSync(
@@ -309,6 +295,21 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
       },
     );
     await waitForServer(baseUrl, apiProcess, () => apiOutput);
+
+    await t.test("initializes Hive schema from an empty database", async () => {
+      const hivesTable = await testDatabaseClient.query(
+        "SELECT to_regclass('public.hives') AS table_name",
+      );
+      assert.equal(hivesTable.rows[0].table_name, "hives");
+
+      const postsHiveForeignKey = await testDatabaseClient.query(
+        `SELECT conname
+         FROM pg_constraint
+         WHERE conrelid = 'public.posts'::regclass
+           AND conname = 'posts_hive_id_fkey'`,
+      );
+      assert.equal(postsHiveForeignKey.rowCount, 1);
+    });
 
     const ownerClient = new ApiClient(baseUrl);
     const memberClient = new ApiClient(baseUrl);
