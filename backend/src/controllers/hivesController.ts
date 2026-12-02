@@ -1,6 +1,6 @@
 import type { Request, Response } from "express";
 import { removeUploadedFiles } from "../middleware/upload";
-import { createNotification } from "../models/notificationsModel.js";
+import { createNotificationSafely } from "../models/notificationsModel.js";
 import {
   approveHiveFollowRequestById,
   createOrReopenHiveFollowRequest,
@@ -259,7 +259,7 @@ export async function join(req: Request, res: Response): Promise<Response> {
 
   await joinHive(req.session.userId, hiveId);
 
-  await createNotification({
+  await createNotificationSafely({
     recipientUserId: hive.owner_user_id,
     actorUserId: req.session.userId,
     type: "hive_follow",
@@ -351,7 +351,7 @@ export async function approveFollowRequest(
     return res.status(404).json({ message: "Follow request not found." });
   }
 
-  await createNotification({
+  await createNotificationSafely({
     recipientUserId: approved.requester_user_id,
     actorUserId: req.session.userId,
     type: "hive_follow_accepted",

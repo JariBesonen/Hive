@@ -3,7 +3,7 @@ import path from "path";
 import type { Request, Response } from "express";
 import { removeUploadedFiles } from "../middleware/upload";
 import { findUserByUsername } from "../models/authModel";
-import { createNotification } from "../models/notificationsModel";
+import { createNotificationSafely } from "../models/notificationsModel";
 import { mapPost } from "../models/postsModel";
 import {
   approveAllPendingFollowRequestsForRecipient,
@@ -248,7 +248,7 @@ export async function follow(req: Request, res: Response): Promise<Response> {
       req.session.userId,
       targetUser.id,
     );
-    await createNotification({
+    await createNotificationSafely({
       recipientUserId: targetUser.id,
       actorUserId: req.session.userId,
       type: "follow_request",
@@ -366,7 +366,7 @@ export async function approveFollowRequest(
     return res.status(404).json({ message: "Follow request not found." });
   }
 
-  await createNotification({
+  await createNotificationSafely({
     recipientUserId: approved.requester_id,
     actorUserId: req.session.userId,
     type: "follow_request_accepted",
@@ -573,7 +573,7 @@ export async function settings(req: Request, res: Response): Promise<Response> {
       await approveAllPendingFollowRequestsForRecipient(req.session.userId);
     await Promise.all(
       approvedRequesterIds.map((requesterId) =>
-        createNotification({
+        createNotificationSafely({
           recipientUserId: requesterId,
           actorUserId: req.session.userId as number,
           type: "follow_request_accepted",

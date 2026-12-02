@@ -15,7 +15,7 @@ import {
   isUserJoinedHive,
   type HiveRow,
 } from "../models/hivesModel";
-import { createNotification } from "../models/notificationsModel.js";
+import { createNotificationSafely } from "../models/notificationsModel.js";
 import {
   canViewPostImage,
   createHivePost,
@@ -325,7 +325,7 @@ async function handleVote(
   }
 
   if (vote === 1 && updatedPost.user_vote === 1) {
-    await createNotification({
+    await createNotificationSafely({
       recipientUserId: updatedPost.user_id,
       actorUserId: req.session.userId,
       type: "post_like",
@@ -459,7 +459,7 @@ export async function addComment(
   );
 
   if (parentCommentId === null) {
-    await createNotification({
+    await createNotificationSafely({
       recipientUserId: post.user_id,
       actorUserId: req.session.userId,
       type: "post_comment",
@@ -471,7 +471,7 @@ export async function addComment(
     const parentCommentOwnerId = parentComment?.user_id ?? null;
 
     if (parentComment && parentCommentOwnerId !== null) {
-      await createNotification({
+      await createNotificationSafely({
         recipientUserId: parentCommentOwnerId,
         actorUserId: req.session.userId,
         type: "comment_reply",
@@ -484,7 +484,7 @@ export async function addComment(
       post.user_id !== req.session.userId &&
       post.user_id !== parentCommentOwnerId
     ) {
-      await createNotification({
+      await createNotificationSafely({
         recipientUserId: post.user_id,
         actorUserId: req.session.userId,
         type: "post_reply",
@@ -547,7 +547,7 @@ async function handleCommentVote(
   }
 
   if (vote === 1 && updatedComment.user_vote === 1) {
-    await createNotification({
+    await createNotificationSafely({
       recipientUserId: updatedComment.user_id,
       actorUserId: req.session.userId,
       type: "comment_like",

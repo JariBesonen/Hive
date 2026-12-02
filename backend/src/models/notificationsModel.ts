@@ -135,14 +135,18 @@ function isNotificationTypeEnabled(
   }
 }
 
-export async function createNotification(params: {
+interface NotificationParams {
   recipientUserId: number;
   actorUserId: number;
   type: NotificationType;
   postId?: number | null;
   commentId?: number | null;
   hiveId?: number | null;
-}): Promise<void> {
+}
+
+export async function createNotification(
+  params: NotificationParams,
+): Promise<void> {
   if (params.recipientUserId === params.actorUserId) {
     return;
   }
@@ -180,6 +184,16 @@ export async function createNotification(params: {
       params.hiveId ?? null,
     ],
   );
+}
+
+export async function createNotificationSafely(
+  params: NotificationParams,
+): Promise<void> {
+  try {
+    await createNotification(params);
+  } catch (error) {
+    console.error(`Failed to create ${params.type} notification.`, error);
+  }
 }
 
 export async function getUnreadNotificationCount(

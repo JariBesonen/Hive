@@ -1229,6 +1229,49 @@ test("private Hive posts and comments respect visibility boundaries", async (t) 
       );
       assert.equal(ownerPublicDelete.status, 200);
     });
+
+    await t.test("notification failures are logged without failing completed actions", async () => {
+      const notificationSuccess = await memberClient.post(
+        `/api/posts/${nonHivePostId}/like`,
+        {},
+      );
+      assert.equal(notificationSuccess.status, 200);
+      const createdNotification = await testDatabaseClient.query(
+        `SELECT id FROM notifications
+         WHERE recipient_user_id = $1 AND actor_user_id = $2
+           AND type = 'post_like' AND post_id = $3`,
+        [publicAuthor.id, member.id, nonHivePostId],
+      );
+      assert.equal(createdNotification.rowCount, 1);
+
+      await testDatabaseClient.query(
+        "ALTER TABLE notifications RENAME TO notifications_failure_test",
+      );
+      try {
+        const completedAction = await formerClient.post(
+          `/api/posts/${nonHivePostId}/like`,
+          {},
+        );
+        assert.equal(completedAction.status, 200);
+        const savedVote = await testDatabaseClient.query(
+          "SELECT vote FROM post_votes WHERE user_id = $1 AND post_id = $2",
+          [former.id, nonHivePostId],
+        );
+        assert.equal(savedVote.rows[0]?.vote, 1);
+
+        const failedPrimaryAction = await formerClient.post(
+          "/api/posts/999999999/like",
+          {},
+        );
+        assert.equal(failedPrimaryAction.status, 404);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        assert.match(apiOutput, /Failed to create post_like notification/);
+      } finally {
+        await testDatabaseClient.query(
+          "ALTER TABLE notifications_failure_test RENAME TO notifications",
+        );
+      }
+    });
   } finally {
     if (apiProcess && apiProcess.exitCode === null) {
       apiProcess.kill();
