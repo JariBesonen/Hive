@@ -133,7 +133,8 @@ export function Messages() {
         ) : (
           <div className="conversations-list">
             {conversations.map((conv) => (
-              <div
+              <button
+                type="button"
                 key={conv.otherUserId}
                 className={`conversation-item ${
                   selectedUserId === conv.otherUserId ? "active" : ""
@@ -161,7 +162,7 @@ export function Messages() {
                     {new Date(conv.latestMessageCreatedAt).toLocaleDateString()}
                   </div>
                 </div>
-              </div>
+              </button>
             ))}
           </div>
         )}

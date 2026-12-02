@@ -336,34 +336,43 @@ export default function Profile() {
     }
   }
 
+  function clearSelectedMedia(kind: "avatar" | "banner"): void {
+    if (kind === "avatar") {
+      if (avatarPreview.startsWith("blob:")) {
+        URL.revokeObjectURL(avatarPreview);
+      }
+      setAvatarFile(null);
+      setAvatarPreview("");
+      return;
+    }
+
+    if (bannerPreview.startsWith("blob:")) {
+      URL.revokeObjectURL(bannerPreview);
+    }
+    setBannerFile(null);
+    setBannerPreview("");
+  }
+
   function handleSelectMedia(
     event: React.ChangeEvent<HTMLInputElement>,
     kind: "avatar" | "banner",
   ): void {
     const file = event.target.files?.[0] ?? null;
     if (!file) {
-      if (kind === "avatar") {
-        if (avatarPreview.startsWith("blob:")) {
-          URL.revokeObjectURL(avatarPreview);
-        }
-        setAvatarFile(null);
-        setAvatarPreview("");
-      } else {
-        if (bannerPreview.startsWith("blob:")) {
-          URL.revokeObjectURL(bannerPreview);
-        }
-        setBannerFile(null);
-        setBannerPreview("");
-      }
+      clearSelectedMedia(kind);
       return;
     }
 
     if (!file.type.startsWith("image/")) {
+      clearSelectedMedia(kind);
+      event.target.value = "";
       setEditMessage("Profile images must be image files.");
       return;
     }
 
     if (file.size > 2 * 1024 * 1024) {
+      clearSelectedMedia(kind);
+      event.target.value = "";
       setEditMessage("Profile images must be 2MB or smaller.");
       return;
     }
