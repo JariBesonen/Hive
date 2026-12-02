@@ -15,6 +15,8 @@ export function Messages() {
   const selectedUserId = userId ? Number(userId) : null;
   const [messageContent, setMessageContent] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [isSending, setIsSending] = useState(false);
+  const isSendingRef = useRef(false);
   const messageListRef = useRef<HTMLDivElement>(null);
 
   const loadConversations = useCallback(async () => {
@@ -83,8 +85,12 @@ export function Messages() {
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!messageContent.trim() || !selectedUserId) return;
+    if (isSendingRef.current || !messageContent.trim() || !selectedUserId)
+      return;
 
+    isSendingRef.current = true;
+    setIsSending(true);
+    let sentSuccessfully = false;
     try {
       const response = await api.sendMessage({
         recipientUserId: selectedUserId,
@@ -92,9 +98,17 @@ export function Messages() {
       });
       setMessages((prev) => [...prev, response.message]);
       setMessageContent("");
-      await loadConversations();
+      setError(null);
+      sentSuccessfully = true;
     } catch {
       setError("Failed to send message");
+    } finally {
+      isSendingRef.current = false;
+      setIsSending(false);
+    }
+
+    if (sentSuccessfully) {
+      await loadConversations();
     }
   };
 
@@ -207,7 +221,7 @@ export function Messages() {
               <button
                 type="submit"
                 className="message-send-button"
-                disabled={!messageContent.trim()}
+                disabled={!messageContent.trim() || isSending}
               >
                 Send
               </button>
