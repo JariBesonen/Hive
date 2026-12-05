@@ -469,5 +469,13 @@ export const api = {
   getConversationList: () =>
     request<{ conversations: ApiConversation[] }>("/api/messages"),
   getConversation: (userId: number) =>
-    request<{ messages: ApiMessage[] }>(`/api/messages/${userId}`),
+    request<{
+      messages: ApiMessage[];
+      otherUser: {
+        id: number;
+        username: string;
+        displayName: string;
+        avatarUrl: string | null;
+      };
+    }>(`/api/messages/${userId}`),
 };

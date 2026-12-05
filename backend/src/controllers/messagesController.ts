@@ -96,7 +96,15 @@ export async function getThread(
   try {
     const messages = await getConversation(req.session.userId, otherUserId);
     await markConversationRead(req.session.userId, otherUserId);
-    return res.status(200).json({ messages: messages.map(mapMessage) });
+    return res.status(200).json({
+      messages: messages.map(mapMessage),
+      otherUser: {
+        id: other.id,
+        username: other.username,
+        displayName: other.display_name,
+        avatarUrl: other.avatar_url,
+      },
+    });
   } catch (error) {
     return res.status(500).json({ message: "Failed to load conversation." });
   }

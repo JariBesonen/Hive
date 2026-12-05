@@ -12,6 +12,12 @@ export function Messages() {
 
   const [conversations, setConversations] = useState<ApiConversation[]>([]);
   const [messages, setMessages] = useState<ApiMessage[]>([]);
+  const [directRecipient, setDirectRecipient] = useState<{
+    id: number;
+    username: string;
+    displayName: string;
+    avatarUrl: string | null;
+  } | null>(null);
   const selectedUserId = userId ? Number(userId) : null;
   const [messageContent, setMessageContent] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +43,7 @@ export function Messages() {
     try {
       const result = await api.getConversation(selectedUserId);
       setMessages(result.messages.reverse());
+      setDirectRecipient(result.otherUser);
       setError(null);
     } catch {
       setError("Failed to load messages");
@@ -186,6 +193,13 @@ export function Messages() {
                   to={`/profile/${encodeURIComponent(selectedConversation.otherUserUsername)}`}
                 >
                   {selectedConversation.otherUserDisplayName}
+                </Link>
+              ) : directRecipient ? (
+                <Link
+                  className="messages-header-link"
+                  to={`/profile/${encodeURIComponent(directRecipient.username)}`}
+                >
+                  {directRecipient.displayName}
                 </Link>
               ) : (
                 "Loading..."
